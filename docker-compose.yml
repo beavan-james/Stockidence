@@ -37,6 +37,10 @@ services:
     volumes:
       - ./data:/app/data
       - ./dagster_home:/app/dagster_home
+      # Dagster reads its instance config (the warehouse pool limit) only
+      # from $DAGSTER_HOME/dagster.yaml, so the tracked file goes there; a
+      # copy anywhere else in the image is never read.
+      - ./dagster.yaml:/app/dagster_home/dagster.yaml:ro
     restart: unless-stopped
 
   dagster-webserver:
@@ -53,6 +57,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./dagster_home:/app/dagster_home
+      - ./dagster.yaml:/app/dagster_home/dagster.yaml:ro
     # Admin UI on localhost only; reach it via SSH tunnel, not the open internet.
     ports:
       - "127.0.0.1:3000:3000"
@@ -72,6 +77,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./dagster_home:/app/dagster_home
+      - ./dagster.yaml:/app/dagster_home/dagster.yaml:ro
     restart: unless-stopped
 
   # Local model for the news summaries (NEWS_SUMMARIES.md): Qwen3.5-4B,

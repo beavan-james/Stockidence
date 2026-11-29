@@ -221,6 +221,30 @@ def test_scheduled_and_retrain_ops_share_the_warehouse_pool(defs):
             assert node.definition.pool == expected, (name, node_name, node.definition.pool)
 
 
+def test_every_dagster_container_reads_the_tracked_instance_config(tmp_path, monkeypatch):
+    """Dagster reads the pool limit only from $DAGSTER_HOME/dagster.yaml.
+    The tracked file used to ship at /app/dagster.yaml, where nothing reads
+    it, so the server ran with no limit and overlapping jobs failed on the
+    DuckDB lock. The daemon and webserver pass their settings to every run
+    they launch, so all three containers need it."""
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    services = yaml.safe_load((root / "docker-compose.yml").read_text())["services"]
+    for name in ("dagster-code", "dagster-webserver", "dagster-daemon"):
+        home = services[name]["environment"]["DAGSTER_HOME"]
+        assert f"./dagster.yaml:{home}/dagster.yaml:ro" in services[name]["volumes"], name
+
+    text = (root / "dagster.yaml").read_text().replace("/app/dagster_home", str(tmp_path))
+    (tmp_path / "dagster.yaml").write_text(text)
+    monkeypatch.setenv("DAGSTER_HOME", str(tmp_path))
+    with DagsterInstance.get() as instance:
+        assert instance.event_log_storage.supports_global_concurrency_limits
+        assert instance.event_log_storage.get_pool_config().default_pool_limit == 1
+
+
 def test_the_engine_resource_never_opens_the_warehouse(tmp_path, monkeypatch):
     """Resources start before an op claims its pool slot, so opening the
     warehouse there fails on a retrain's lock instead of waiting for it."""

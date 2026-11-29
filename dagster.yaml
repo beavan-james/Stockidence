@@ -1,5 +1,7 @@
-# Local-instance storage for the container. Mirrors the current
-# src/dagster_home layout; DAGSTER_HOME=/app/dagster_home in compose.
+# Instance config for the containers. Dagster reads it only from
+# $DAGSTER_HOME/dagster.yaml, so docker-compose.yml mounts this file at
+# /app/dagster_home/dagster.yaml (read-only) in the three Dagster
+# services. A change here takes effect when a deploy recreates them.
 # NOTE: instance-schema keys are `module`/`class`/`config` — NOT the
 # `class_name` form seen in serialized InstanceRefs (that breaks startup).
 compute_logs:

@@ -482,9 +482,12 @@ taken per op, so a waiting job can get in between a retrain's steps.
 - **Resources stay off the warehouse:** Dagster starts a run's resources
   before its first op claims the slot, so the `engine` resource only builds
   the store. The first op to connect creates the schema, inside its slot.
-- **Server:** pools need the instance's concurrency tables. If the daemon
-  logs that the instance doesn't support them, run
-  `dagster instance migrate` once.
+- **Server:** the limit lives in `dagster.yaml`, which compose mounts at
+  `$DAGSTER_HOME/dagster.yaml` in the code server, daemon and webserver
+  (until 2026-11-28 it only shipped at `/app/dagster.yaml`, where Dagster
+  never reads it, so the pool had no limit). Pools also need the
+  instance's concurrency tables; if the daemon logs that the instance
+  doesn't support them, run `dagster instance migrate` once.
 - **Test:** `test_scheduled_and_retrain_ops_share_the_warehouse_pool`
   fails if a new op in a scheduled job leaves the pool out.
 
