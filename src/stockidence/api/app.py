@@ -14,6 +14,7 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from ..backup.status import backup_status
 from .routes import market_router, meta_router, rating_router
 
 _DEFAULT_ORIGINS = "http://localhost:5173"
@@ -42,7 +43,9 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["meta"])
     def health() -> dict:
-        return {"status": "ok"}
+        # Always "ok" and 200, so the deploy health check never fails over a
+        # backup; the backup's age is there for an uptime checker to watch.
+        return {"status": "ok", "backup": backup_status()}
 
     return app
 

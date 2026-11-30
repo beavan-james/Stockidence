@@ -24,6 +24,7 @@ from typing import Any
 import zstandard
 
 from .snapshot import SNAPSHOT_NAME, read_manifest, sha256_file, write_json_atomic
+from .status import LAST_BACKUP_NAME
 from .store import BackupStore
 
 PREFIX = "warehouse"
@@ -31,7 +32,6 @@ OBJECT_NAME = "stockidence.duckdb.zst"
 MANIFEST_KEY_NAME = "manifest.json"
 LATEST_KEY = f"{PREFIX}/latest.json"
 UPLOAD_NAME = "upload.tmp"
-LAST_BACKUP_NAME = "last_backup.json"
 ZSTD_LEVEL = 3
 
 
