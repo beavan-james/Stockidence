@@ -54,6 +54,9 @@ CHECKPOINT dst;
   DATABASE` writes only live data. Locally: 1,493 MB in, 1,093 MB out, in
   13.9 s, with all 39 tables, 5 views, 38 primary keys and every NOT NULL
   intact, and row counts equal on the four largest tables.
+- **Memory capped.** The connection sets `memory_limit = '1GB'`, so the copy
+  can't crowd out the API. DuckDB streams the copy and spills to disk
+  past the limit, and zstd compresses in a stream, so RAM use stays small.
 - **Verified before use.** In the same session, while writers are still
   shut out, every table's row count in `dst` must match `src`, and each
   presentation view must answer a `count(*)`. If anything fails, the `.tmp`
@@ -229,8 +232,13 @@ My SSH session is blocked, so these are for you to run:
 ssh stockidence 'df -h ~/Stockidence/data && free -h'
 ```
 
-This needs ~2.7 GB free beyond today's use: the copy (1.1 GB), the `.tmp`
-during the swap (1.1 GB) and the compressed upload (0.45 GB).
+The 2.7 GB is disk, not memory. Until the swap, yesterday's copy and the
+new `.tmp` exist side by side (1.1 GB each, so 2.2 GB at the peak). After
+the swap, the copy and the compressed upload (0.45 GB) exist together.
+Allow 2.7 GB, because once step 2 lands, an API reader can keep the old copy
+on disk past the swap. Between runs, the only extra disk used is the one
+1.1 GB copy. `free -h` shows whether the warehouse fits in the page cache,
+which decides how fast the copy runs.
 
 ```bash
 ssh stockidence 'cd ~/Stockidence && time cp data/stockidence.duckdb /tmp/wh.copy && rm /tmp/wh.copy'
