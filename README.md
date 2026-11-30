@@ -240,7 +240,7 @@ Paths and service wiring already default correctly in compose.
 docker compose up --build -d
 ```
 
-- The 1.5 GB warehouse rides along as a `./data` volume. The
+- The warehouse (about 10 GB) rides along as a `./data` volume. The
   `warehouse_backup` job copies it to S3 every night at 03:15 New York time,
   and `/api/health` reports how old the latest backup is.
 - First boot against an empty `./data`: restore the latest backup (don't

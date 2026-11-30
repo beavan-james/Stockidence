@@ -10,21 +10,22 @@ file is the governing spec for both fixes, which share one step:
 2. **Snapshot fallback** (build second). When the live file is locked, the
    API reads that local copy instead of waiting.
 
-Status (2026-11-30): Step 1 is built on branch `claude/warehouse-backup`,
-not yet merged or deployed, and the bucket doesn't exist yet. Step 2 isn't
-started.
+Status (2026-11-30): Step 1 is on master (PR #34). It uploads nothing
+until the bucket and the box's keys are set up (see Setup and first run).
+Step 2 isn't started.
 
 ## Decisions
 
-Agreed 2026-11-29:
+Agreed 2026-11-29. Sizes and costs updated 2026-11-30, when the warehouse
+was 10 GB rather than the 1.5 GB they were first worked out from:
 
 | Question | Decision |
 |---|---|
 | Order | Backup first. The fallback reuses the backup's local copy. |
 | Fallback freshness | The daily copy: up to ~24 h old, ~28 h by the end of a Friday weekly refresh. No snapshots during a run. |
-| Where | AWS S3 (off-site from Oracle; already on AWS for Route 53). Not free, about $0.35/month. |
+| Where | AWS S3 (off-site from Oracle; already on AWS for Route 53). Not free, about $2–3/month at 10 GB (see Cost). |
 | Format | The compacted `.duckdb` file, zstd-compressed. One file restores the box, seeds the fallback and fills a laptop. |
-| Retention | 14 dailies, Sunday's copy for 8 weeks, the 1st-of-month copy for 12 months (~15 GB). |
+| Retention | 14 dailies, Sunday's copy for 8 weeks, the 1st-of-month copy for 12 months: 34 copies, ~100 GB at 10 GB. |
 | When | 03:15 New York time, daily. |
 | Scope | The warehouse only. Dagster run history isn't backed up; schedules come back from code. |
 | Proof | A CI round trip against a local fake bucket, plus one restore from S3 by hand after the first upload. |
@@ -53,9 +54,10 @@ CHECKPOINT dst;
   haven't been checkpointed are in the copy. Nothing runs `CHECKPOINT` on the
   live file.
 - **Compacted.** DuckDB files don't shrink after deletes; `COPY FROM
-  DATABASE` writes only live data. Locally: 1,493 MB in, 1,093 MB out, in
-  13.9 s, with all 39 tables, 5 views, 38 primary keys and every NOT NULL
-  intact, and row counts equal on the four largest tables.
+  DATABASE` writes only live data. On a laptop, with the October copy:
+  1,493 MB in, 1,093 MB out, in 13.9 s, with all 39 tables, 5 views, 38
+  primary keys and every NOT NULL intact, and row counts equal on the four
+  largest tables.
 - **Memory capped.** The connection sets `memory_limit = '1GB'`, so the copy
   can't crowd out the API. DuckDB streams the copy and spills to disk
   past the limit, and zstd compresses in a stream, so RAM use stays small.
@@ -66,16 +68,20 @@ CHECKPOINT dst;
 - **Swapped atomically.** `os.replace` moves the `.tmp` file over
   `data/snapshots/stockidence.snapshot.duckdb`. A reader that still has the
   old copy open keeps reading it; new opens get the new one. Nothing ever
-  opens the copy read-write.
+  opens the copy read-write. So there's always a copy to fall back to,
+  however long the next one takes. Before the first run, there's none.
 - **Manifest.** `data/snapshots/manifest.json` records the snapshot time
   (UTC), the New York run date, the DuckDB version, the storage version
   (`v1.0.0+` today), source and snapshot bytes, the SHA-256 of the file, and
   every table's row count.
 
-The local machine is far faster than the box. Oracle's Balanced volumes are
-rated at 480 KB/s per GB, about 24 MB/s on a 50 GB boot volume, which puts
-the copy at one to two minutes unless the file is already in the page
-cache. Measure on the box before building it (see Before building).
+**On the box.** The live warehouse was 10 GB on 2026-11-30. If it compacts
+like the October copy (73%), the snapshot is about 7 GB. Oracle rates
+Balanced volumes at 480 KB/s per GB, about 60 MB/s on the 125 GB boot
+volume. Reading 10 GB and writing 7 GB then takes about 5 minutes, or
+about 2 if the warehouse is already in the page cache. These are estimates:
+the first run's `warehouse_snapshot` entry records the real size and time
+(see Measurements).
 
 ### Upload
 
@@ -83,8 +89,9 @@ A separate step that never opens DuckDB, so the shared lock is released
 before any network work starts:
 
 1. Compress the copy with zstd level 3 into `data/snapshots/upload.tmp`
-   (locally: 1,093 MB → 450 MB in 3.4 s on one core), streaming, so the whole
-   file is never held in memory.
+   (the October copy on a laptop: 1,093 MB → 450 MB in 3.4 s on one core),
+   streaming, so the whole file is never held in memory. At 10 GB, expect
+   about 3 GB.
 2. Upload with boto3's multipart transfer, with an S3 SHA-256 checksum.
 3. Write the objects in this order, so `latest.json` never points at a
    partial upload:
@@ -132,9 +139,12 @@ is still filed under Saturday.
   `test_scheduled_and_retrain_ops_share_the_warehouse_pool` adds it to its
   out-of-pool set.
 - **Site refreshes aren't pooled.** A `refresh_tickers` run that starts
-  during the copy waits on its connection retries (~164 s). If the box's
-  copy takes longer, a lookup at that minute fails. That's an acceptable
-  risk at 03:15, but measure it.
+  during the copy waits on its connection retries, 0.2 s × (1 + 2 + … + 40)
+  = 164 s, then fails. At 10 GB the copy likely takes longer than that, so
+  a lookup in the few minutes after 03:15 can fail to refresh. Reads aren't
+  affected, and looking the ticker up again after the copy works. That's
+  accepted at 03:15. If the first runs show failed refreshes, give
+  `refresh_tickers` a longer wait.
 - **Deploys wait for it.** `dagster_busy.py` reports busy for the few
   minutes it runs.
 - **The schedule table** in NEWS_SUMMARIES.md gets a row: `warehouse_backup`
@@ -190,9 +200,12 @@ with your own AWS CLI login:
 - **The access key** isn't created by the script. It ends by printing the one
   command that creates the key, so the secret appears only in your terminal,
   for the box's `.env`.
-- **Cost** at steady state: ~15 GB, plus up to a week of superseded
-  versions, so ~18 GB × $0.023 ≈ $0.40/month, and a few cents in
-  requests. Upload is free; egress is paid only on restore.
+- **Cost** at 10 GB: if the warehouse compresses like the October copy
+  (1.5 GB → 0.45 GB), each backup is about 3 GB. 34 are kept at once (14
+  daily, 8 weekly, 12 monthly), so ~100 GB × $0.023 ≈ $2.30/month, plus a
+  few cents in requests, and it grows with the warehouse. Superseded
+  versions only build up when a day is re-run. Upload is free; a restore
+  downloads about 3 GB, about $0.27 of egress.
 
 ### Restore
 
@@ -221,7 +234,9 @@ On a laptop, restoring to `data/stockidence.duckdb`
 replaces "copy the warehouse up" in the README's first-boot steps.
 
 **Drill:** after the first upload, restore `latest` to a scratch path on a
-laptop and open it. Record the date and how long it took here.
+laptop and open it. It needs about 15 GB free there: the 3 GB download and
+the 10 GB file exist together for a moment. Record the date and how long it
+took in Measurements.
 
 ### Tests
 
@@ -243,32 +258,66 @@ same interface as the S3 store.
 - Health reads `last_backup.json`, goes stale after 36 h, and handles a
   missing file.
 
-### Before building (on the box)
+### Setup and first run
 
-My SSH session is blocked, so these are for you to run:
+My SSH session is blocked, so these are yours to run:
 
-```bash
-ssh stockidence 'df -h ~/Stockidence/data && free -h'
-```
+1. **Region.** This should print `us-ashburn-1`, which puts the bucket in
+   `us-east-1`. If it doesn't, pass the nearest AWS region to the setup
+   script.
 
-The 2.7 GB is disk, not memory. Until the swap, yesterday's copy and the
-new `.tmp` exist side by side (1.1 GB each, so 2.2 GB at the peak). After
-the swap, the copy and the compressed upload (0.45 GB) exist together.
-Allow 2.7 GB, because once step 2 lands, an API reader can keep the old copy
-on disk past the swap. Between runs, the only extra disk used is the one
-1.1 GB copy. `free -h` shows whether the warehouse fits in the page cache,
-which decides how fast the copy runs.
+   ```bash
+   ssh stockidence 'curl -s -H "Authorization: Bearer Oracle" http://169.254.169.254/opc/v2/instance/ | grep -i region'
+   ```
 
-```bash
-ssh stockidence 'cd ~/Stockidence && time cp data/stockidence.duckdb /tmp/wh.copy && rm /tmp/wh.copy'
-```
+2. **Disk.**
 
-This measures raw I/O speed and takes no lock. The box is in Oracle's
-Ashburn region (to be confirmed), so the bucket goes in `us-east-1`.
+   ```bash
+   ssh stockidence 'df -h ~/Stockidence/data && free -h && ls -lh ~/Stockidence/data/stockidence.duckdb'
+   ```
+
+   The space is disk, not memory. Until the swap, yesterday's copy and the
+   new `.tmp` exist side by side (about 7 GB each at 10 GB). After the
+   swap, the copy and the compressed upload (about 3 GB) exist together.
+   Allow 20 GB, because once step 2 lands, an API reader can keep the old
+   copy on disk past the swap. Between runs, the one copy stays. 92 GB was
+   free on 2026-11-30. `free -h` shows whether the warehouse fits in the
+   page cache, which decides how fast the copy runs. Don't time a test copy
+   on the box: one staged in `/tmp` filled its disk on 2026-11-30. The
+   first run measures it.
+
+3. **Bucket and user.** With your own AWS CLI login
+   (`aws sts get-caller-identity` checks it), from the repo root:
+
+   ```bash
+   scripts/aws/setup_backup_bucket.sh <bucket-name>
+   ```
+
+4. **Key.** `aws iam create-access-key --user-name stockidence-backup`, then
+   the four keys in Config go in `~/Stockidence/.env` on the box.
+   Containers read `.env` only when they're created, so if you add it after
+   a deploy, run `docker compose up -d` on the box while Dagster is idle.
+5. **First run.** At 03:15 New York time, or launch `warehouse_backup` from
+   the Dagster UI while nothing else is running. Then `/api/health` shows
+   `"stale": false`, and the bucket has `warehouse/daily/dt=<date>/`.
+6. **Drill.** See Restore.
+
+### Measurements
+
+Fill in the box column from the first run's `warehouse_snapshot` and
+`warehouse_backup` entries, and the drill.
+
+| | October copy, laptop | Box, first run |
+|---|---|---|
+| Live file | 1,493 MB | |
+| Snapshot | 1,093 MB in 13.9 s | |
+| Compressed | 450 MB in 3.4 s | |
+| Upload | | |
+| Restore drill | | |
 
 ### Build order
 
-One commit per step:
+Built in this order, one commit per step, and merged in PR #34:
 
 1. `snapshot_warehouse()`: copy, verification, swap and manifest, with tests.
 2. Backup store (S3 and local dir), compression and upload, with tests.
@@ -278,10 +327,6 @@ One commit per step:
 5. `stockidence.backup.restore`, the round-trip test, and README updates
    (keys, first boot, restore).
 6. `scripts/aws/setup_backup_bucket.sh` and its policies.
-
-Then you run the AWS script and add the keys to `.env` on the box. A push
-deploys it. The first run waits for 03:15, or for a manual launch once you
-OK it. Then do the drill.
 
 ## Step 2: snapshot fallback
 
@@ -324,5 +369,7 @@ Still to confirm when step 2 starts (both proposed 2026-11-28):
 - A weekly job that downloads the latest backup and checks it against its
   manifest.
 - Backing up `dagster_home` (run history).
+- If the bill grows: a lifecycle rule that moves `monthly/` copies to S3
+  Glacier Instant Retrieval after 30 days, at about a sixth of the price.
 - Splitting `weekly_model_refresh` into chunked ops (the follow-up from the
   2026-11-28 pool fix), which would also let snapshots run between chunks.
