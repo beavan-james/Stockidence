@@ -14,7 +14,9 @@ outperform while pooled return accuracy stays noisy.
 - **Features (core-13, raw PIT columns, no engineering)**: price_to_sma200,
   stddev_252, max_drawdown_252, atr_pct, return_3m, return_12m,
   distance_from_52wk_high, roe, roa, debt_equity, current_ratio,
-  cash_to_assets, fcf_to_assets (+ sector as display label, not a booster input)
+  cash_to_assets, fcf_to_assets (+ sector as display label, not a booster input;
+  a row without a sector is still dropped, so every Finnhub industry needs a
+  `SECTOR_MAP` entry in `build_dataset.py`)
 - **Query groups**: one per quarter's cohort, graded into return quintiles;
   rows are sorted by date before `set_group`, which reads consecutive row
   counts

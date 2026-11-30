@@ -180,10 +180,12 @@ CATEGORICAL_FEATURES = ["sector"]
 # with `--tickers` / `--tickers-file`. None = use every ticker in the warehouse.
 TRAIN_TICKERS: list[str] | None = None
 
-# Finnhub `finnhubIndustry` → coarse GICS-like sector. Finnhub returns 33
+# Finnhub `finnhubIndustry` → coarse GICS-like sector. Finnhub returns ~40
 # granular industries; grouping to ~11 sectors keeps tree splits from
 # memorizing near-singleton buckets (Biotech=4, Media=3, ...). Only tickers
-# whose industry is absent from the map fall through as NaN.
+# whose industry is absent from the map fall through as NaN, and the model
+# drops rows without a sector, so every industry in the warehouse needs an
+# entry.
 SECTOR_MAP = {
     # Technology
     "Technology": "Technology",
@@ -204,9 +206,15 @@ SECTOR_MAP = {
     "Hotels, Restaurants & Leisure": "Consumer Discretionary",
     "Consumer products": "Consumer Discretionary",
     "Textiles, Apparel & Luxury Goods": "Consumer Discretionary",
+    "Automobiles": "Consumer Discretionary",
+    "Auto Components": "Consumer Discretionary",
+    "Distributors": "Consumer Discretionary",
+    "Leisure Products": "Consumer Discretionary",
+    "Diversified Consumer Services": "Consumer Discretionary",
     # Consumer Staples
     "Beverages": "Consumer Staples",
     "Food Products": "Consumer Staples",
+    "Tobacco": "Consumer Staples",
     # Industrials
     "Aerospace & Defense": "Industrials",
     "Machinery": "Industrials",
@@ -216,6 +224,9 @@ SECTOR_MAP = {
     "Industrial Conglomerates": "Industrials",
     "Road & Rail": "Industrials",
     "Professional Services": "Industrials",
+    "Airlines": "Industrials",
+    "Building": "Industrials",
+    "Trading Companies & Distributors": "Industrials",
     # Materials
     "Chemicals": "Materials",
     "Metals & Mining": "Materials",
