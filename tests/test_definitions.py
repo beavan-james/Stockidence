@@ -211,8 +211,8 @@ def test_scheduled_and_retrain_ops_share_the_warehouse_pool(defs):
 
     site_triggered = {"refresh_tickers", "refresh_quotes"}
     # the model ops never open the warehouse, so they don't hold the slot
-    # through 30-55 minutes of model work
-    model_ops = {"write_story_cards_op", "write_summaries_op"}
+    # through 30-55 minutes of model work; nor does the backup's upload
+    model_ops = {"write_story_cards_op", "write_summaries_op", "upload_snapshot_op"}
     jobs = {j.name: j for j in defs.resolve_all_job_defs() if not j.name.startswith("__")}
     assert {s.job_name for s in defs.schedules} | {"model_retrain", "weekly_rank"} <= set(jobs)
     for name, job in jobs.items():
