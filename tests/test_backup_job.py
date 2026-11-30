@@ -15,7 +15,7 @@ from stockidence.storage import Warehouse
 
 
 def test_the_backup_runs_at_0315_new_york_daily():
-    schedule = definitions.defs.get_schedule_def("warehouse_backup_schedule")
+    (schedule,) = [s for s in definitions.defs.schedules if s.name == "warehouse_backup_schedule"]
     assert schedule.job_name == "warehouse_backup"
     assert schedule.cron_schedule == "15 3 * * *"
     assert schedule.execution_timezone == "America/New_York"
