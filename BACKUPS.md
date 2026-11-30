@@ -10,7 +10,9 @@ file is the governing spec for both fixes, which share one step:
 2. **Snapshot fallback** (build second). When the live file is locked, the
    API reads that local copy instead of waiting.
 
-Status (2026-11-29): planned, nothing built.
+Status (2026-11-30): Step 1 is built on branch `claude/warehouse-backup`,
+not yet merged or deployed, and the bucket doesn't exist yet. Step 2 isn't
+started.
 
 ## Decisions
 
@@ -179,14 +181,18 @@ with your own AWS CLI login:
   the lifecycle rules above, and a bucket policy that denies non-TLS
   requests.
 - **IAM user `stockidence-backup`:** `s3:PutObject`, `s3:GetObject` and
-  `s3:ListBucket` on `warehouse/*` only. It gets no delete or lifecycle
-  permissions, so a compromised box can overwrite the latest object (and
-  versioning keeps the old one) but can't erase backups.
+  `s3:AbortMultipartUpload` on `warehouse/*`, plus `s3:ListBucket` so a
+  missing key answers 404 rather than 403 (a dated restore relies on that
+  to try the next tier). It gets no delete or lifecycle permissions, so a
+  compromised box can overwrite an object (and versioning keeps the old
+  one) but can't erase backups. `tests/test_backup_aws.py` fails if the
+  policy gains an action or the lifecycle days drift from this spec.
 - **The access key** isn't created by the script. It ends by printing the one
   command that creates the key, so the secret appears only in your terminal,
   for the box's `.env`.
-- **Cost** at steady state: ~15 GB × $0.023 ≈ $0.35/month, plus a few cents
-  in requests. Upload is free; egress is paid only on restore.
+- **Cost** at steady state: ~15 GB, plus up to a week of superseded
+  versions, so ~18 GB × $0.023 ≈ $0.40/month, and a few cents in
+  requests. Upload is free; egress is paid only on restore.
 
 ### Restore
 
