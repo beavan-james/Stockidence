@@ -1,0 +1,37 @@
+{
+  "Rules": [
+    {
+      "ID": "daily-14-days",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "warehouse/daily/"},
+      "Expiration": {"Days": 14},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 7}
+    },
+    {
+      "ID": "weekly-8-weeks",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "warehouse/weekly/"},
+      "Expiration": {"Days": 56},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 7}
+    },
+    {
+      "ID": "monthly-12-months",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "warehouse/monthly/"},
+      "Expiration": {"Days": 365},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 7}
+    },
+    {
+      "ID": "superseded-latest-pointer",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "warehouse/latest.json"},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 7}
+    },
+    {
+      "ID": "abandoned-uploads",
+      "Status": "Enabled",
+      "Filter": {"Prefix": ""},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}
+    }
+  ]
+}
