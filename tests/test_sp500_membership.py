@@ -123,6 +123,17 @@ def test_staging_gives_a_renamed_company_its_old_tickers_spells(warehouse):
     assert [s[0] for s in _spells(warehouse, "FISV")] == ["FISV", "FI", "FISV"]
 
 
+def test_echostar_keeps_the_spell_it_joined_under_as_sats(warehouse):
+    # EchoStar joined as SATS and became ECHO; SATS now belongs to Strive
+    _land(warehouse, "ticker,start_date,end_date\nSATS,2026-03-23,2026-06-24\nECHO,2026-06-24,\n")
+    rebuild_sp500_membership(warehouse)
+    assert _spells(warehouse, "ECHO") == [
+        ("SATS", "2026-03-23", "2026-06-24"),
+        ("ECHO", "2026-06-24", None),
+    ]
+    assert _spells(warehouse, "SATS") == []
+
+
 def test_staging_splits_a_ticker_that_changed_companies(warehouse):
     _land(warehouse)
     rebuild_sp500_membership(warehouse)

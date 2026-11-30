@@ -166,6 +166,20 @@ ALL_TICKERS = [
     "PYPL",
     "SQ",
     "GPN",
+    # Batch 4 — 2026 S&P 500 additions the warehouse didn't hold yet
+    # (FDXF and HONA are FDX and HON spin-offs; VMRK is the AVB + EQR merger)
+    "COHR",
+    "LITE",
+    "VRT",
+    "CASY",
+    "VEEV",
+    "FDXF",
+    "FLEX",
+    "MRVL",
+    "ECHO",
+    "HONA",
+    "FERG",
+    "VMRK",
 ]
 
 # Skip the hot-path quote endpoint — not needed for backfill.

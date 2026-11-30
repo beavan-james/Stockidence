@@ -55,6 +55,7 @@ RENAMES: tuple[tuple[str, str, str], ...] = (
     ("PKI", "2023-05-16", "RVTY"),  # PerkinElmer -> Revvity
     ("PX", "2018-11-06", "LIN"),  # Praxair -> Linde
     ("RE", "2023-07-10", "EG"),  # Everest Re -> Everest Group
+    ("SATS", "2026-06-24", "ECHO"),  # EchoStar; SATS now belongs to Strive
     ("SQ", "2025-01-21", "XYZ"),  # Block; joined the index as XYZ, so no SQ spells
     ("SYMC", "2019-11-05", "GEN"),  # Symantec -> NortonLifeLock -> Gen Digital
     ("TMK", "2019-08-08", "GL"),  # Torchmark -> Globe Life
