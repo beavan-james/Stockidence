@@ -226,6 +226,10 @@ commit it) with:
   e.g. `Stockidence you@example.com`.
 - **`STOCKIDENCE_ADMIN_TOKEN`:** opens the POST routes that launch pipeline
   runs (`openssl rand -hex 32`); left unset, they stay shut.
+- **Backups ([`BACKUPS.md`](BACKUPS.md)):** `STOCKIDENCE_BACKUP_BUCKET`, and
+  the backup user's `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` and
+  `AWS_DEFAULT_REGION` (`us-east-1`) from `scripts/aws/setup_backup_bucket.sh`.
+  Left unset, the nightly copy is still taken but not uploaded.
 
 Optional: pacing overrides in seconds between provider calls
 (`FINNHUB_MIN_INTERVAL_S`, `TWELVE_DATA_MIN_INTERVAL_S`,
@@ -236,12 +240,23 @@ Paths and service wiring already default correctly in compose.
 docker compose up --build -d
 ```
 
-- The 1.4 GB warehouse rides along as a `./data` volume (back it up — a
-  boot-volume backup policy is the simplest story).
-- First boot against an empty `./data`: copy the warehouse up (don't
-  re-backfill through rate-limited APIs) or run a backfill
+- The 1.5 GB warehouse rides along as a `./data` volume. The
+  `warehouse_backup` job copies it to S3 every night at 03:15 New York time,
+  and `/api/health` reports how old the latest backup is.
+- First boot against an empty `./data`: restore the latest backup (don't
+  re-backfill through rate-limited APIs), or run a backfill
   (`Model/scripts/run_backfill.py`), then open `:80`. The Dagster UI is
   bound to localhost only — reach `:3000` over an SSH tunnel.
+
+  ```bash
+  docker compose run --rm --no-deps dagster-code python -m stockidence.backup.restore
+  ```
+
+  Replacing a live warehouse: stop `api`, `dagster-code`, `dagster-daemon`
+  and `dagster-webserver` first, and add `--replace` (the old file is kept
+  as `stockidence.duckdb.pre-restore`). `--date YYYY-MM-DD` picks an older
+  backup. On a laptop, `uv run python -m stockidence.backup.restore` fills
+  `data/` from the same bucket.
 - Firewall needs only port 80 (and 443 once HTTPS is on, plus 22 for you).
   HTTPS: certbot on the box against your domain (Route 53 A record →
   reserved public IP).

@@ -98,8 +98,9 @@ s3://<bucket>/warehouse/latest.json                 written last
 4. Delete `upload.tmp`, whether the upload succeeded or not, and write
    `data/snapshots/last_backup.json` (run date, key, bytes, uploaded at).
 
-`dt` is the New York date of the scheduled run, the same calendar as every
-other schedule.
+`dt` is the New York date the snapshot is taken, the same calendar as every
+other schedule. A Saturday copy that waits behind the retrain until 07:30
+is still filed under Saturday.
 
 - **On failure** the step retries three times, ten minutes apart. The local
   copy has already been swapped, so the fallback is unaffected by S3
@@ -163,7 +164,7 @@ New `.env` keys (added to the README's Deploy list):
 |---|---|
 | `STOCKIDENCE_BACKUP_BUCKET` | Bucket name. Unset: no upload. |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The write-only backup user's key (below). |
-| `AWS_DEFAULT_REGION` | The bucket's region: the AWS region nearest the Oracle box. |
+| `AWS_DEFAULT_REGION` | `us-east-1` (N. Virginia), next to the box's Oracle region, Ashburn. |
 | `STOCKIDENCE_SNAPSHOT_DIR` | Optional. Defaults to `snapshots/` next to `STOCKIDENCE_DB`. |
 
 New dependencies: `boto3` (S3) and `zstandard` (Python 3.12 has no zstd in
@@ -189,16 +190,28 @@ with your own AWS CLI login:
 
 ### Restore
 
-`scripts/restore_warehouse.py [--date YYYY-MM-DD | latest] [--to PATH] [--replace]`:
+`python -m stockidence.backup.restore [--date YYYY-MM-DD | latest] [--to PATH] [--replace]`
+is a module rather than a script, so it runs in the image, which holds the
+package but not `scripts/`:
 
 1. Download, check the SHA-256 against the manifest, decompress.
 2. Open the restored file read-only and compare every table's row count with
    the manifest.
 3. Refuse to overwrite an existing file unless `--replace` is given, which
-   keeps the old file as `<name>.pre-restore`.
+   keeps the old file as `<name>.pre-restore`. A WAL next to it moves aside
+   too, since DuckDB would otherwise replay it into the restored file.
+
+A dated restore looks in `daily/`, then `weekly/`, then `monthly/`, since
+dailies expire first.
 
 On the box, stop `api`, `dagster-code`, `dagster-daemon` and
-`dagster-webserver` first. On a laptop, restoring to `data/stockidence.duckdb`
+`dagster-webserver` first, then run it in a one-off container:
+
+```bash
+docker compose run --rm --no-deps dagster-code python -m stockidence.backup.restore --replace
+```
+
+On a laptop, restoring to `data/stockidence.duckdb`
 replaces "copy the warehouse up" in the README's first-boot steps.
 
 **Drill:** after the first upload, restore `latest` to a scratch path on a
@@ -244,8 +257,8 @@ which decides how fast the copy runs.
 ssh stockidence 'cd ~/Stockidence && time cp data/stockidence.duckdb /tmp/wh.copy && rm /tmp/wh.copy'
 ```
 
-This measures raw I/O speed and takes no lock. Also note the Oracle region,
-so the bucket can sit in the nearest AWS region.
+This measures raw I/O speed and takes no lock. The box is in Oracle's
+Ashburn region (to be confirmed), so the bucket goes in `us-east-1`.
 
 ### Build order
 
@@ -256,8 +269,8 @@ One commit per step:
 3. The `warehouse_backup` job and schedule, definitions tests, and the
    schedule table row.
 4. The `/api/health` backup field, with tests.
-5. `restore_warehouse.py`, the round-trip test, and README updates (keys,
-   first boot, restore).
+5. `stockidence.backup.restore`, the round-trip test, and README updates
+   (keys, first boot, restore).
 6. `scripts/aws/setup_backup_bucket.sh` and its policies.
 
 Then you run the AWS script and add the keys to `.env` on the box. A push
