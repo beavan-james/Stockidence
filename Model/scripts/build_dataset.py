@@ -383,6 +383,18 @@ def _load_financials(wh: Warehouse, tickers: list[str] | None = None) -> pd.Data
         "cash": [
             "us-gaap_CashAndCashEquivalentsAtCarryingValue",
             "CashAndCashEquivalentsAtCarryingValue",
+            "us-gaap_CashAndCashEquivalentsAtCarryingValueIncludingDiscontinuedOperations",
+            # Many filers (CVX, GE, DHR, CSX) show cash only with restricted
+            # cash included. Restricted cash is usually a sliver of the total.
+            "us-gaap_CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+            "CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents",
+            "us-gaap_CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalentsIncludingDisposalGroupAndDiscontinuedOperations",
+            "us-gaap_Cash",
+            "Cash",
+            # Banks
+            "us-gaap_CashAndDueFromBanks",
+            "CashAndDueFromBanks",
+            "us-gaap_CashCashEquivalentsAndFederalFundsSold",
         ],
         "net_income": [
             "us-gaap_NetIncomeLoss",
@@ -402,9 +414,24 @@ def _load_financials(wh: Warehouse, tickers: list[str] | None = None) -> pd.Data
             "us-gaap_PaymentsToAcquireProductiveAssets",
             "PaymentsToAcquireProductiveAssets",
             "us-gaap_PaymentsToAcquirePropertyPlantAndEquipmentAndPaymentsForProceedsFromSaleOfPropertyPlantAndEquipment",
-            "us-gaap_CapitalExpendituresIncurredButNotYetPaid",
         ],
     }
+    # A filing with no total capex line splits it across lines of its own:
+    # DAL flight equipment + other, EOG oil and gas + other PP&E, REITs
+    # development + capital improvements. Capex is then the sum of the lines
+    # it has; lines of one cash-flow statement don't overlap. Buying
+    # businesses, real estate, securities or intangibles isn't capex, and
+    # CapitalExpendituresIncurredButNotYetPaid is unpaid (non-cash) capex.
+    CAPEX_PARTS = [
+        "PaymentsToAcquireOtherPropertyPlantAndEquipment",
+        "PaymentsToAcquireOtherProductiveAssets",
+        "PaymentsForFlightEquipment",
+        "PaymentsToAcquireOilAndGasPropertyAndEquipment",
+        "PaymentsToExploreAndDevelopOilAndGasProperties",
+        "PaymentsToDevelopRealEstateAssets",
+        "PaymentsForCapitalImprovements",
+        "PaymentsForTenantImprovements",
+    ]
 
     records = []
     for ticker, year, quarter, payload_str in rows:
@@ -435,6 +462,12 @@ def _load_financials(wh: Warehouse, tickers: list[str] | None = None) -> pd.Data
                     return v
             return None
 
+        def _sum_parts(names: list[str]) -> float | None:
+            """Sum of the lines present (us-gaap_ or unprefixed), None if none is."""
+            parts = [_get(f"us-gaap_{n}", n) for n in names]
+            found = [v for v in parts if v is not None]
+            return sum(found) if found else None
+
         total_assets = _get(*ALIASES["assets"])
         liabilities = _get(*ALIASES["liabilities"])
         equity = _get(*ALIASES["equity"])
@@ -444,6 +477,8 @@ def _load_financials(wh: Warehouse, tickers: list[str] | None = None) -> pd.Data
         net_income = _get(*ALIASES["net_income"])
         ocf = _get(*ALIASES["ocf"])
         capex = _get(*ALIASES["capex"])
+        if capex is None:
+            capex = _sum_parts(CAPEX_PARTS)
 
         # Accounting identity fallback: Assets = Liabilities + Equity.
         # Many filings report only LiabilitiesAndStockholdersEquity without

@@ -16,7 +16,11 @@ outperform while pooled return accuracy stays noisy.
   distance_from_52wk_high, roe, roa, debt_equity, current_ratio,
   cash_to_assets, fcf_to_assets (+ sector as display label, not a booster input;
   a row without a sector is still dropped, so every Finnhub industry needs a
-  `SECTOR_MAP` entry in `build_dataset.py`)
+  `SECTOR_MAP` entry in `build_dataset.py`). Cash falls back to cash with
+  restricted cash, plain cash, or a bank's cash and due from banks. Capex
+  falls back to the sum of a filing's capex lines (flight equipment, oil and
+  gas, real estate development, capital improvements, other PP&E) when it
+  has no total line; unpaid capex and acquisitions don't count
 - **Query groups**: one per quarter's cohort, graded into return quintiles;
   rows are sorted by date before `set_group`, which reads consecutive row
   counts

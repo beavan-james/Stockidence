@@ -46,6 +46,11 @@ FILING_GRACE_DAYS = 75
 # the filing grace.
 QUARTER_DAYS = 92
 
+# How long an empty balance sheet SEC didn't have waits before SEC is asked
+# again. In Nov 2026 SEC came back without about 30 companies' July 10-Qs;
+# without a retry they'd wait for Finnhub's next delivery, a quarter later.
+SEC_RETRY_DAYS = 7
+
 
 @dataclass(frozen=True)
 class FetchDecision:
@@ -166,21 +171,28 @@ def check_financials_reported(warehouse: Warehouse, dimension_key: str, now: dat
 
 
 def check_sec_balance_sheets(warehouse: Warehouse, dimension_key: str, now: datetime) -> bool:
-    """Fetch when Finnhub has landed a filing with an empty balance sheet
-    since the ticker's last SEC fetch, and SEC hasn't filled it yet.
+    """Fetch when a Finnhub filing has an empty balance sheet SEC hasn't
+    filled yet, and either Finnhub landed it after the ticker's last SEC
+    fetch or that fetch is SEC_RETRY_DAYS old.
 
-    The clock is Finnhub's deliveries, not wall time: a ticker whose filings
-    are complete never spends an SEC call, and a filing SEC didn't have gets
-    another try each time Finnhub refetches. Filings older than the SEC
-    lookback are never landed from SEC, so they don't count as gaps.
+    A ticker whose filings are complete never spends an SEC call. A filing
+    SEC didn't have yet gets another try each time Finnhub refetches, and a
+    week after the last try in any case, so a gap doesn't wait a quarter
+    for Finnhub's next delivery. Filings older than the SEC lookback are
+    never landed from SEC, so they don't count as gaps.
     """
     ticker = dimension_key.split("|")[0]
     cutoff = now.date() - timedelta(days=SEC_LOOKBACK_DAYS)
+    retry_before = now - timedelta(days=SEC_RETRY_DAYS)
     with warehouse.connect(read_only=True) as con:
         gaps = one_row(
             con.execute(
                 """
-            SELECT COUNT(*) FROM raw.raw_financials_reported f
+            WITH last_sec AS (
+                SELECT COALESCE(MAX(fetched_at), TIMESTAMPTZ '1970-01-01 00:00:00+00') AS at
+                FROM raw.raw_sec_balance_sheets WHERE ticker = ?
+            )
+            SELECT COUNT(*) FROM raw.raw_financials_reported f, last_sec
             WHERE f.ticker = ?
               AND COALESCE(json_array_length(json_extract(f.payload, '$.report.bs')), 0) = 0
               AND TRY_CAST(substr(json_extract_string(f.payload, '$.filedDate'), 1, 10) AS DATE) >= ?
@@ -188,11 +200,9 @@ def check_sec_balance_sheets(warehouse: Warehouse, dimension_key: str, now: date
                   SELECT 1 FROM raw.raw_sec_balance_sheets s
                   WHERE s.ticker = f.ticker
                     AND s.accession_number = json_extract_string(f.payload, '$.accessNumber'))
-              AND f.fetched_at > COALESCE(
-                  (SELECT MAX(fetched_at) FROM raw.raw_sec_balance_sheets WHERE ticker = f.ticker),
-                  TIMESTAMPTZ '1970-01-01 00:00:00+00')
+              AND (f.fetched_at > last_sec.at OR last_sec.at <= ?)
             """,
-                [ticker, cutoff],
+                [ticker, ticker, cutoff, retry_before],
             )
         )[0]
     return gaps > 0
