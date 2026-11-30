@@ -343,8 +343,9 @@ _REGISTRY: list[EndpointSpec] = [
         watermark=("ticker", "accession_number"),
         artifacts=("raw_sec_balance_sheets",),
         ttl=None,
-        notes="SEC companyfacts balance sheets, fetched only when Finnhub landed a "
-        "filing with an empty balance sheet since the ticker's last SEC fetch; "
+        notes="SEC companyfacts balance sheets, fetched only while a Finnhub filing "
+        "has an empty balance sheet SEC hasn't filled: when Finnhub landed it since "
+        "the ticker's last SEC fetch, or a week after that fetch; "
         "a filing never changes, so no TTL",
     ),
     EndpointSpec(

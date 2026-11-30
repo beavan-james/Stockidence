@@ -369,8 +369,9 @@ JSON samples are shown as they come back from the provider.
 
 `GET https://data.sec.gov/api/xbrl/companyfacts/CIK##########.json`. Free, no
 key; SEC asks for a User-Agent with a name and contact email
-(`SEC_USER_AGENT`) and at most 10 requests a second. Called only when Finnhub
-lands a filing with an empty balance sheet (`report.bs == []`). The CIK comes
+(`SEC_USER_AGENT`) and at most 10 requests a second. Called only while a Finnhub
+filing has an empty balance sheet (`report.bs == []`) SEC hasn't filled, and
+again a week later if SEC didn't have it yet. The CIK comes
 from the ticker's Finnhub filings.
 
 Every XBRL fact the company has filed, by taxonomy → concept → unit. Each fact

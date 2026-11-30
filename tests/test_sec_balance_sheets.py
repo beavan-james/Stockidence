@@ -247,21 +247,53 @@ def test_sec_fills_a_gap_once(setup):
     assert not second.fetched
 
 
-def test_gap_sec_doesnt_have_waits_for_the_next_finnhub_delivery(setup):
-    wh, eng, fh, _sec = setup
-    missing = filing("0001883685-26-000030", 2026, 3, "2026-10-30", "2026-09-30", [])
-    fh.response = {"symbol": "DKNG", "data": [Q1, Q2_EMPTY, missing]}
+MISSING_Q3 = filing("0001883685-26-000030", 2026, 3, "2026-10-30", "2026-09-30", [])
+
+
+def _sec_tried_with_q3_missing(eng, fh):
+    """Finnhub lands Q3 with an empty balance sheet; SEC doesn't have it."""
+    fh.response = {"symbol": "DKNG", "data": [Q1, Q2_EMPTY, MISSING_Q3]}
     eng.ingest_on_demand("financials_reported", "DKNG", now=NOW, force=True)
     eng.ingest_on_demand("sec_balance_sheets", "DKNG", now=NOW + timedelta(minutes=1))
+
+
+def test_gap_sec_doesnt_have_is_retried_when_finnhub_delivers(setup):
+    wh, eng, fh, _sec = setup
+    _sec_tried_with_q3_missing(eng, fh)
 
     gate = StalenessGate(wh)
     assert not gate.should_fetch(
         "sec_balance_sheets", "DKNG", now=NOW + timedelta(minutes=2)
     ).should_fetch
 
-    eng.ingest_on_demand("financials_reported", "DKNG", now=NOW + timedelta(days=7), force=True)
+    eng.ingest_on_demand("financials_reported", "DKNG", now=NOW + timedelta(days=3), force=True)
+    assert gate.should_fetch(
+        "sec_balance_sheets", "DKNG", now=NOW + timedelta(days=3, minutes=1)
+    ).should_fetch
+
+
+def test_gap_sec_doesnt_have_is_retried_a_week_later(setup):
+    wh, eng, fh, _sec = setup
+    _sec_tried_with_q3_missing(eng, fh)
+
+    gate = StalenessGate(wh)
+    assert not gate.should_fetch(
+        "sec_balance_sheets", "DKNG", now=NOW + timedelta(days=6)
+    ).should_fetch
     assert gate.should_fetch(
         "sec_balance_sheets", "DKNG", now=NOW + timedelta(days=7, minutes=1)
+    ).should_fetch
+
+
+def test_filled_gaps_are_not_retried(setup):
+    wh, eng, fh, _sec = setup
+    fh.response = {"symbol": "DKNG", "data": [Q1, Q2_EMPTY]}
+    eng.ingest_on_demand("financials_reported", "DKNG", now=NOW, force=True)
+    eng.ingest_on_demand("sec_balance_sheets", "DKNG", now=NOW + timedelta(minutes=1))
+
+    gate = StalenessGate(wh)
+    assert not gate.should_fetch(
+        "sec_balance_sheets", "DKNG", now=NOW + timedelta(days=30)
     ).should_fetch
 
 
