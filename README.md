@@ -285,6 +285,7 @@ so runners get a private route to the box — not opening SSH to the world.)
 | `API.md`          | Every endpoint used, grouped by scoring category, with JSON samples |
 | `TICKER_STATS.md` | Fair-value methodology of the older per-ticker rating pipeline (no longer shown on the site) |
 | `Model/README.md` | Ranking model spec, validation, quarterly refresh pipeline |
+| `BACKUPS.md`      | Daily warehouse snapshot, S3 backup and restore, the API's snapshot fallback |
 
 ---
 ## Local development
