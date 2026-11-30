@@ -26,6 +26,10 @@ dependencies = [
     "jupyter_client>=8.6",
     "trafilatura>=2.0",
     "tokenizers>=0.21",
+    # Daily warehouse backup (BACKUPS.md): S3 uploads, zstd compression
+    # (Python 3.12 has no zstd in the standard library).
+    "boto3>=1.36",
+    "zstandard>=0.23",
 ]
 
 [dependency-groups]
