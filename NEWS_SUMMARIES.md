@@ -414,6 +414,7 @@ Current schedule in New York time (the UTC crons move an hour with DST):
 | Job | When (ET) | Holds DuckDB |
 |---|---|---|
 | `overnight_ingest` | 00:30, Tue–Sat | Briefly |
+| `warehouse_backup` | 03:15 daily | Briefly, read-only: the site keeps reading, writers wait (BACKUPS.md) |
 | `news_ingest` | 07:00 and 19:00 (06:00 and 18:00 in winter), daily | Briefly |
 | `daily_digest` | 07:30 weekdays | Briefly |
 | `weekly_digest` | 07:30 Saturday | Briefly |
@@ -466,6 +467,9 @@ Known overlaps (with the pool below, these jobs wait instead of failing):
   movers wait for the pool and land late.
 - **Monthly into quarterly:** `monthly_ingest` runs one hour before the
   quarterly retrain on the last evening of Mar/Jun/Sep/Dec.
+- **Backup behind the retrains:** on Saturdays and the 1st of a quarter the
+  03:15 backup waits for the retrain and runs when it ends, a few minutes
+  ahead of a 07:30 digest, which then waits for it.
 
 **Concurrency pool.** Every op of a scheduled or retrain job claims the
 Dagster pool `warehouse` (`WAREHOUSE_POOL` in `definitions.py`), which

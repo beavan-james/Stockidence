@@ -28,21 +28,27 @@ Exposes:
     pages -> their text -> story cards -> the daily paragraph (local model)
   - weekly_digest job (schedule-bound, Saturdays 07:30 New York): the same
     chain into the week's digest and the weekly article
+  - warehouse_backup job (schedule-bound, daily 03:15 New York): the
+    compacted local copy of the warehouse -> its upload to S3 (BACKUPS.md)
   - ticker_data asset with a dynamic ticker partition per lookup
     (manual materialization path)
 
 Every op in a scheduled job claims a slot in the "warehouse" concurrency
 pool (limit 1, dagster.yaml), so two scheduled jobs never write DuckDB at
 once: one waits at an op boundary instead of failing on the lock. The two
-model ops of the digest jobs are the exception: they never open the
-warehouse, so they don't hold the slot while the model writes.
+model ops of the digest jobs and the backup's upload op are the
+exception: they never open the warehouse, so they don't hold the slot
+while the model writes or the upload runs.
 """
 
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from dagster import (
     AssetExecutionContext,
+    AssetMaterialization,
     AssetsDefinition,
     Config,
     DefaultScheduleStatus,
@@ -53,6 +59,7 @@ from dagster import (
     Nothing,
     OpExecutionContext,
     Out,
+    RetryPolicy,
     asset,
     in_process_executor,
     job,
@@ -61,6 +68,9 @@ from dagster import (
     schedule,
 )
 
+from .backup.snapshot import snapshot_dir, take_snapshot
+from .backup.store import store_from_env
+from .backup.upload import upload_snapshot
 from .ingest.agency_feeds import pull_agency_releases
 from .ingest.articles import MAX_REQUESTS, digests_to_read, fetch_digest_articles
 from .ingest.endpoints import Cadence, on_demand_endpoints, scheduled_endpoints
@@ -968,6 +978,95 @@ def weekly_schedule() -> dict:
     return {}
 
 
+# --- warehouse backup (BACKUPS.md) ------------------------------------------
+
+NEW_YORK = ZoneInfo("America/New_York")
+
+
+class SnapshotConfig(Config):
+    """Empty paths mean STOCKIDENCE_DB and the snapshot directory next to it."""
+
+    db_path: str = ""
+    snapshot_dir: str = ""
+
+
+@op(pool=WAREHOUSE_POOL)
+def snapshot_warehouse_op(context: OpExecutionContext, config: SnapshotConfig) -> dict:
+    """The day's compacted, verified copy of the warehouse. It attaches the
+    warehouse read-only, so the site keeps reading and only writers wait
+    while it runs; the pool keeps it off every scheduled writer."""
+    directory = Path(config.snapshot_dir) if config.snapshot_dir else snapshot_dir()
+    manifest = take_snapshot(
+        config.db_path or None, directory, taken_on=datetime.now(NEW_YORK).date()
+    )
+    context.log.info(
+        f"[backup] copied {manifest['rows']} rows in {manifest['seconds']}s: "
+        f"{manifest['source_bytes'] >> 20} MB -> {manifest['bytes'] >> 20} MB"
+    )
+    context.log_event(
+        AssetMaterialization(
+            asset_key="warehouse_snapshot",
+            metadata={
+                "taken_on": manifest["taken_on"],
+                "rows": manifest["rows"],
+                "tables": len(manifest["tables"]),
+                "megabytes": manifest["bytes"] >> 20,
+                "seconds": manifest["seconds"],
+            },
+        )
+    )
+    return {"snapshot_dir": str(directory), "taken_on": manifest["taken_on"]}
+
+
+@op(retry_policy=RetryPolicy(max_retries=3, delay=600))
+def upload_snapshot_op(context: OpExecutionContext, snapshot: dict) -> dict:
+    """Compress the copy and upload it. Out of the pool: it never opens
+    DuckDB, so a slow or retried upload holds up no other job. With
+    STOCKIDENCE_BACKUP_BUCKET unset it keeps the copy and uploads nothing,
+    and /api/health goes stale within 36 hours."""
+    store = store_from_env()
+    if store is None:
+        context.log.warning("[backup] STOCKIDENCE_BACKUP_BUCKET is unset: nothing uploaded")
+        return {**snapshot, "uploaded": False}
+    result = upload_snapshot(Path(snapshot["snapshot_dir"]), store)
+    context.log.info(
+        f"[backup] uploaded {result['compressed_bytes'] >> 20} MB to {result['key']} "
+        f"({', '.join(result['tiers'])})"
+    )
+    context.log_event(
+        AssetMaterialization(
+            asset_key="warehouse_backup",
+            metadata={
+                "taken_on": result["taken_on"],
+                "key": result["key"],
+                "tiers": ", ".join(result["tiers"]),
+                "megabytes": result["compressed_bytes"] >> 20,
+            },
+        )
+    )
+    return {**snapshot, "uploaded": True, "key": result["key"], "tiers": result["tiers"]}
+
+
+@job(name="warehouse_backup")
+def warehouse_backup_job() -> None:
+    """Daily: the compacted local copy (which the site falls back to), then
+    its upload to S3."""
+    upload_snapshot_op(snapshot_warehouse_op())
+
+
+@schedule(
+    job=warehouse_backup_job,
+    cron_schedule="15 3 * * *",
+    execution_timezone="America/New_York",
+    default_status=DefaultScheduleStatus.RUNNING,
+)
+def warehouse_backup_schedule() -> dict:
+    """03:15 New York time: after the overnight movers (00:30), before the
+    morning news pull (07:00). On Saturdays and the 1st of a quarter it
+    waits in the pool behind the retrain and runs when it ends."""
+    return {}
+
+
 defs = Definitions(
     resources={"engine": engine_resource, "llm": llm_resource},
     assets=[
@@ -994,6 +1093,7 @@ defs = Definitions(
         model_retrain_job,
         weekly_model_refresh_job,
         weekly_rank_job,
+        warehouse_backup_job,
     ],
     schedules=[
         monthly_schedule,
@@ -1006,6 +1106,7 @@ defs = Definitions(
         weekly_digest_schedule,
         quarterly_schedule,
         weekly_schedule,
+        warehouse_backup_schedule,
     ],
     # DuckDB is a single-writer file: with the default multiprocess executor
     # every step runs in its own subprocess and the four mart siblings (all

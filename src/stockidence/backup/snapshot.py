@@ -135,8 +135,8 @@ def verify_copy(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
 
 
 def take_snapshot(
-    source: Path | None = None,
-    directory: Path | None = None,
+    source: str | Path | None = None,
+    directory: str | Path | None = None,
     *,
     taken_on: date,
     max_attempts: int = 40,
