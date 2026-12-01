@@ -21,6 +21,15 @@ outperform while pooled return accuracy stays noisy.
   falls back to the sum of a filing's capex lines (flight equipment, oil and
   gas, real estate development, capital improvements, other PP&E) when it
   has no total line; unpaid capex and acquisitions don't count
+- **Blank inputs**: roe, debt_equity and current_ratio may be blank
+  (`MAY_BE_BLANK`). They're undefined for banks and insurers (no current
+  assets or liabilities) and for negative-equity firms, and XGBoost sends a
+  blank down each split's learned missing branch. A row missing any other
+  input, or its sector, is dropped. Adopted 2026-11-30 for coverage, not
+  edge: in a walk-forward on the prod warehouse (2019–2025, seeds 42, 7 and
+  123) it took the cohort from 334 to 415 stocks a quarter, and on the same
+  stocks it moved top-25 excess by +1.70, −0.37 and +0.50 pp/qtr, which is
+  seed noise
 - **Query groups**: one per quarter's cohort, graded into return quintiles;
   rows are sorted by date before `set_group`, which reads consecutive row
   counts
@@ -144,6 +153,11 @@ Monday's open, sold at Friday's close. Code lives in
 - **Objective, hyperparameters, inputs**: same as the quarterly model
   (`rank:ndcg`, core-13, 150 rounds, depth 3, eta 0.05, seed 42); each
   week's cohort is one query group graded into return quintiles
+- **Blank inputs**: as the quarterly model, roe, debt_equity and
+  current_ratio may be blank. It took the weekly cohort from 298 to 346
+  stocks, and on the same stocks it moved top-10 excess by +5.9, +7.0 and
+  +6.6 bp/week (seeds 42, 7, 123; t at most 1.0), so no measurable edge
+  either way
 - **Grain**: weekly. A row is a Friday-close snapshot (Thursday's close on a
   holiday Friday); the weekly bars are resampled from Twelve Data daily bars
 - **Target**: next-week return, Monday open → Friday close

@@ -63,6 +63,11 @@ FEATURES = [
     "cash_to_assets",
     "fcf_to_assets",
 ]
+# Undefined rather than missing for banks and insurers (no current assets or
+# liabilities) and for negative-equity firms, so a row may leave these blank:
+# XGBoost sends a blank down each split's learned missing branch. The
+# quarterly notebook keeps the same list.
+MAY_BE_BLANK = ("roe", "debt_equity", "current_ratio")
 
 # S&P 500 benchmark, bought at the same Monday open as the picks. Refreshed
 # with the universe, never ranked.
@@ -200,11 +205,12 @@ def training_frame(
 ) -> pd.DataFrame:
     """Rows the ranker can learn from: in the S&P 500 that week (point in
     time, so a stock counts only while it was in the index), known target,
-    every feature present, and a real cohort each week (MIN_COHORT tickers).
-    The walk-forward backtest tests on these rows too."""
+    every input present but the MAY_BE_BLANK ratios, and a real cohort each
+    week (MIN_COHORT tickers). The walk-forward backtest tests on these rows
+    too."""
     if "in_index" in df.columns:
         df = df[df["in_index"].astype(bool)]
-    md = df[~df["ticker"].isin(EXCLUDED)].dropna(subset=features + [target])
+    md = df[~df["ticker"].isin(EXCLUDED)].dropna(subset=_required(features) + [target])
     sizes = md.groupby("date")["ticker"].transform("nunique")
     return md[sizes >= MIN_COHORT].reset_index(drop=True)
 
@@ -306,12 +312,18 @@ def validation_summary(weeks: pd.DataFrame) -> dict:
     }
 
 
+def _required(features: list[str]) -> list[str]:
+    """The inputs a row can't leave blank."""
+    return [f for f in features if f not in MAY_BE_BLANK]
+
+
 def _rankable(cohort: pd.DataFrame) -> pd.DataFrame:
     """The stocks a list can hold: not excluded, not a former S&P 500
-    member or a duplicate ticker, every input present."""
+    member or a duplicate ticker, every input present but the MAY_BE_BLANK
+    ratios."""
     if "sp500_status" in cohort.columns:
         cohort = cohort[cohort["sp500_status"].isin(LIVE_STATUSES)]
-    return cohort[~cohort["ticker"].isin(EXCLUDED)].dropna(subset=FEATURES)
+    return cohort[~cohort["ticker"].isin(EXCLUDED)].dropna(subset=_required(FEATURES))
 
 
 def rank_cohort(bst: xgb.Booster, cohort: pd.DataFrame) -> pd.DataFrame:
