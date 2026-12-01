@@ -57,44 +57,78 @@ outperform while pooled return accuracy stays noisy.
   `current`, `former`, `never`, or `duplicate` when another warehouse ticker
   stands for the same company), read from `staging.stg_sp500_membership`
   (fja05680/sp500, fetched monthly, renames resolved to today's ticker)
-- Latest scored snapshot: **2026-09-30, 328 tickers** (the Q4 2026
-  ranking; top: DKNG, FISV, ORCL, RDDT, PSKY). First run on the full
-  warehouse universe.
-- Current fit (2026-10-03 retrain): **15,916 rows × 380 tickers**,
-  snapshots 2012-09-30 → 2026-06-30 (outcomes through 2026-09-30)
+- Latest scored snapshot: **2026-09-30, 377 tickers** (the Q4 2026
+  ranking; top: FEED, FNGR, SNDK, FISV, TTD), from the 2026-12-01 retrain
+- Current fit (2026-12-01 retrain): **17,005 rows × 465 tickers**,
+  snapshots 2012-09-30 → 2026-06-30 (outcomes through 2026-09-30). That
+  retrain ran before blank ratios were allowed; with them the same data
+  gives 20,870 rows × 544 tickers
 - No news/sentiment features — history only goes back ~1 year, which would
   sparsify the dataset. Technicals + fundamentals only.
 
 ## Validation (walk-forward, 26 quarters 2019→2025)
 
-Latest walk-forward (2026-11-01, with the query-group fix; local warehouse
-copy, 15,569 rows × 377 tickers, 7,661 test rows):
+Cutoffs every quarter from 2019-01-01 to 2025-04-01: train on the earlier
+snapshots, rank that quarter's cohort, grade it on what it returned.
 
-- Top-20 vs S&P 500: **+4.77 pp/qtr** (t=+2.19), beating the index 73% of quarters
-- Top-20 vs the whole ranked list: **+4.47 pp/qtr**
-- Rank IC (pooled): +0.130
-- Top-10 excess: +5.09 pp/qtr (t=+1.63, positive 69% of quarters)
-- Top-25 excess: +4.55 pp/qtr (t=+2.34, positive 77% of quarters)
-- Top-quintile excess: +3.12 pp/qtr (t=+2.30, positive 69% of quarters)
-- Precision@10: 18.5% (random 3.4%) · Precision@25: 22.3% (random 8.5%)
+- **Seeds**: each cutoff is fitted with seeds 42, 7 and 123 (`SEEDS`).
+  Every metric is computed per seed and quarter, then averaged over the
+  seeds within the quarter, so means, t-stats and hit rates count quarters
+  (`src/stockidence/ranking_metrics.py`). One seed's top 20 moved the
+  headline by up to 1.6 pp/qtr, and the same seed on two numpy/pandas
+  versions by 0.5. The production fit stays a single model (seed 42)
+- **Rank IC** is per quarter: the Spearman correlation within one
+  quarter's cohort, averaged over quarters (`quarter_ic`). The pooled IC
+  shown before, one correlation over every stock-quarter, mostly rewards
+  scores that run high in quarters that went on to rise: on the run below
+  a quarter's mean score correlates +0.54 with its mean return. It's still
+  recorded as `rank_ic`, for comparison with earlier runs, and not shown
+- **Benchmarks**: the S&P 500 (FRED, cap-weighted, price only) and the
+  whole ranked list (equal-weight). The list trailed the S&P by
+  0.87 pp/qtr over these quarters, so the lead over the S&P understates
+  the lead over the list
+- **Beta and alpha**: a least-squares fit of the top 20's quarterly return
+  on the S&P's. Beta is how far the picks move per point the index moves;
+  alpha is their average lead beyond that. The API fits them from
+  `mart.model_track_record`
 
-These numbers predate the point-in-time S&P 500 filter; the first retrain
-after the membership list lands writes new ones to `mart.model_validation`.
+Latest walk-forward (2026-11-30: current master, blank ratios allowed, on
+the prod dataset built 2026-12-01; 10,780 test rows, 3 seeds):
 
-Before the fix, `set_group` got ticker-ordered rows, so each query group was
-a block of mostly one ticker's history instead of a quarter's cohort. Same
-data, before → after: rank IC +0.144 → +0.130, top-10 excess +6.49 → +5.09,
-top-20 vs S&P +5.65 → +4.77 pp/qtr. Over 8 seeds the fix averages about
-−1.2 pp/qtr on top-10 excess (paired t=−1.4, not significant), −0.3 pp/qtr
-against the S&P and no change on the top quintile. Per-date IC barely moved
-(+0.071 → +0.065); the pooled-IC drop is the old groups rewarding
-cross-quarter ordering.
+| Top 20 vs | pp/qtr | t |
+|---|---|---|
+| S&P 500 | +1.33 | 0.7 |
+| Whole list | +2.20 | 1.3 |
 
-Live model (2026-10-03 retrain, before the fix), from `mart.model_track_record`:
-top-20 vs S&P +4.57 pp/qtr (ahead 62% of quarters), rank IC +0.142, 7,691 test
-rows; input weights (share of a typical score): average daily range 25%,
-worst drawdown 21%, price swing 12%, cash / assets 7%, rest ≤6%. The next
-quarterly retrain replaces it.
+- Beta vs the S&P 1.40, alpha −0.16 pp/qtr: the lead is leverage to the
+  market, not stock selection. The top 20 led the S&P by 2.4 pp in the
+  20 up quarters and trailed it by 2.3 in the 6 down ones; 76% of its
+  picks sit in the cohort's most volatile fifth (by `atr_pct`)
+- Rank IC per quarter +0.024 (t=0.64); pooled +0.097
+- Top 10 / top 25 / top fifth vs the list: +2.22 / +2.13 / +1.07 pp/qtr
+  (t 1.25 / 1.37 / 1.11)
+- Precision@10: 10.9% (random 2.4%) · Precision@25: 15.1% (random 6.0%)
+
+Live model (2026-12-01 retrain, which ran before blank ratios and seed
+averaging), from `mart.model_track_record`: top-20 vs S&P +0.19 pp/qtr
+(ahead 38% of quarters), pooled rank IC +0.100, 8,682 test rows; input
+weights (share of a typical score): 12-month return 23%, average daily
+range 17%, price vs 200-day average 9%, cash / assets 9%, rest ≤9%. The
+next retrain replaces it.
+
+### How the numbers changed
+
+- **Point-in-time S&P 500 filter (2026-11-26).** Before it, the universe
+  was the warehouse's tickers, none of them delisted, which flattered the
+  volatile names this model favours most. The last run without it
+  (2026-11-01, one seed, pooled IC) had top-20 vs S&P +4.77 pp/qtr, vs the
+  list +4.47, with the list itself +0.30 ahead of the S&P
+- **Query groups (2026-11-01).** `set_group` used to get ticker-ordered
+  rows, so each query group was a block of mostly one ticker's history
+  instead of a quarter's cohort. Fixing it cost about 1.2 pp/qtr of top-10
+  excess over 8 seeds (paired t=−1.4, not significant)
+- **Seeds and per-quarter IC (2026-11-30).** Numbers before this are one
+  seed (42) with a pooled IC
 
 ## Refresh pipeline (quarterly DAG)
 
@@ -119,8 +153,11 @@ launch the **`model_retrain`** job, which skips the hours-long refresh.
 
 The retrain also exports, for the newest cohort, each stock's model inputs and
 per-input SHAP contributions (`mart.model_contributions`; they sum exactly to
-the score), cohort-wide input weights (`mart.model_feature_importance`) and the
-walk-forward track record (`mart.model_track_record`).
+the score), cohort-wide input weights (`mart.model_feature_importance`), the
+walk-forward track record (`mart.model_track_record`, each quarter averaged
+over the seeds) and its ranking-quality metrics (`mart.model_validation`).
+The walk-forward fits three models per cutoff, so that step takes about three
+times as long as it did with one.
 
 **Dates.** Every published date is a snapshot date: the quarter end whose
 data was used. A ranking `as_of` 2026-09-30 is built from data to Sep 30 and
@@ -136,7 +173,10 @@ start (2026-07-01 = the 2026-09-30 snapshot); exports convert.
   sector, score}]}` from `mart.model_rankings`
 - `GET /api/rankings/{ticker}` → rank, tier, sector rank, previous-quarter
   rank and the per-input score breakdown (stock page)
-- `GET /api/model/overview` → input weights + track record (Model page)
+- `GET /api/model/overview` → input weights, track record and the latest
+  `mart.model_validation` row (Model page). Its `summary` holds the top
+  20's average lead over the S&P 500 and over the whole list, the share of
+  quarters it led each, and its beta and alpha vs the S&P
 - Scores are ordinal within-quarter ranks, not expected returns; the site
   shows rank, percentile and quintile tier instead of raw scores
 
