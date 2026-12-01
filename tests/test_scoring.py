@@ -11,7 +11,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from stockidence.mart.mart import rebuild_prices_daily, rebuild_technical_indicators
-from stockidence.mart.scoring import score_ticker
+from stockidence.mart.scoring import _reported_rows, _reported_yearly, score_ticker
 from stockidence.staging.staging import rebuild_financials_reported
 from stockidence.storage import Warehouse
 
@@ -203,13 +203,17 @@ def _seed_fundamentals(warehouse: Warehouse, ticker: str) -> None:
             },
         ]
     )
+    # Four filings of one quarter each (three-month spans), oldest first.
     for k in range(4):
         y, q = _quarter(now_ay - 1 + (k + 1) // 4, (k + 1) % 4 or 4)
+        end = date(now_ay - 1, 3 * k + 3, 1) + timedelta(days=29)
         reported.append(
             {
                 "ticker": ticker,
                 "quarter": q,
                 "year": y,
+                "startDate": f"{end - timedelta(days=90)} 00:00:00",
+                "endDate": f"{end} 00:00:00",
                 "data": [
                     {
                         "label": "Operating Cash Flow",
@@ -529,3 +533,56 @@ def test_no_price_scores_price_based_valuation_neutral(warehouse):
     for name in ("discount_to_fair_value", "pe_percentile", "peg", "multiple_quality"):
         assert sources[name] == "neutral", name
     assert sources["forward_vs_trailing_pe"] == "live"
+
+
+def _filing(start, end, **concepts):
+    data = [{"concept": c, "unit": "USD", "value": str(v)} for c, v in concepts.items()]
+    return {
+        "payload": {"startDate": f"{start} 00:00:00", "endDate": f"{end} 00:00:00", "data": data}
+    }
+
+
+def test_yearly_cash_flow_annualizes_a_year_to_date_filing():
+    # A Q3 10-Q holds nine months; the old code summed it with the three
+    # filings before it, counting the same months up to three times.
+    q2 = _filing("2026-01-01", "2026-06-30", OperatingCashFlow=10.0)
+    q3 = _filing("2026-01-01", "2026-09-30", OperatingCashFlow=15.0)
+    assert _reported_yearly([q2, q3], ("OperatingCashFlow",)) == pytest.approx(20.0)
+
+
+def test_yearly_cash_flow_takes_a_10k_as_filed():
+    fy = _filing("2025-01-01", "2025-12-31", OperatingCashFlow=18.0)
+    assert _reported_yearly([fy], ("OperatingCashFlow",)) == pytest.approx(18.0)
+
+
+def test_yearly_cash_flow_needs_the_latest_filing_to_have_it():
+    older = _filing("2026-01-01", "2026-06-30", OperatingCashFlow=10.0)
+    latest = _filing("2026-01-01", "2026-09-30", Revenues=40.0)
+    assert _reported_yearly([older, latest], ("OperatingCashFlow",)) is None
+    no_span = {"payload": {"data": [{"concept": "OperatingCashFlow", "value": "5"}]}}
+    assert _reported_yearly([no_span], ("OperatingCashFlow",)) is None
+
+
+def test_a_10k_counts_after_its_own_years_10qs(warehouse):
+    # Finnhub files a 10-K as quarter 0 of its fiscal year, so sorting by
+    # (year, quarter) put it before that year's 10-Qs.
+    rows = [
+        {
+            "ticker": "ORD",
+            "year": 2023,
+            "quarter": q,
+            "form": form,
+            "endDate": f"{end} 00:00:00",
+            "data": [],
+        }
+        for q, form, end in [
+            (0, "10-K", "2023-09-30"),
+            (3, "10-Q", "2023-07-01"),
+            (1, "10-Q", "2022-12-31"),
+        ]
+    ]
+    warehouse.land("raw_financials_reported", rows)
+    rebuild_financials_reported(warehouse, "ORD")
+    with warehouse.connect(read_only=True) as con:
+        order = [(r["year"], r["quarter"]) for r in _reported_rows(con, "ORD")]
+    assert order == [(2023, 1), (2023, 3), (2023, 0)]

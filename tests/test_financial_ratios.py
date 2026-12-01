@@ -12,7 +12,7 @@ import pandas as pd
 import pytest
 
 from stockidence.mart.scoring import _reported_concepts
-from stockidence.staging.staging import report_section_items
+from stockidence.staging.staging import flow_annualizer, report_section_items
 from stockidence.storage import Warehouse
 from stockidence.weekly import _build_dataset_module
 
@@ -182,7 +182,7 @@ def test_a_filing_without_a_span_keeps_levels_but_not_flows(by_ticker):
     ],
 )
 def test_flow_annualizer(start, end, factor):
-    got = _build_dataset_module()._flow_annualizer(start, end)
+    got = flow_annualizer(start, end)
     assert got == (pytest.approx(factor) if factor is not None else None)
 
 

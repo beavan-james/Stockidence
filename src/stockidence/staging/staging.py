@@ -15,6 +15,7 @@ flows through next run).
 
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any
 
 from ..storage import Warehouse, one_row
@@ -31,6 +32,35 @@ def report_section_items(section: Any) -> list[dict[str, Any]]:
     if isinstance(section, list):
         return [item for item in section if isinstance(item, dict) and item.get("concept")]
     return []
+
+
+def _as_date(value: Any) -> date | None:
+    """A payload date ('2026-06-30 00:00:00', '2026-06-30' or a date), else None."""
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def flow_annualizer(start_date: Any, end_date: Any) -> float | None:
+    """Factor that turns a filing's income and cash-flow lines into a yearly rate.
+
+    Those lines cover the filing's own span (startDate to endDate), which
+    for most of Finnhub's 10-Qs is the fiscal year to date: a Q2 10-Q holds
+    six months, a Q3 nine, a 10-K twelve (a few 10-Qs hold three months
+    only). Scaling by the span puts every filing on a yearly basis: 4 for
+    three months, 2 for six, 1 for twelve. None when the span is missing or
+    not 1-4 quarters. Balance-sheet lines are levels and are never scaled.
+    """
+    start, end = _as_date(start_date), _as_date(end_date)
+    if start is None or end is None:
+        return None
+    quarters = round((end - start).days / 91.3)
+    return 4 / quarters if 1 <= quarters <= 4 else None
 
 
 def rebuild_prices_daily(warehouse: Warehouse, ticker: str) -> int:

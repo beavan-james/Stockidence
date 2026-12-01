@@ -21,7 +21,7 @@ from datetime import UTC, date, datetime, time
 from itertools import pairwise
 from typing import Any
 
-from ..staging.staging import report_section_items
+from ..staging.staging import flow_annualizer, report_section_items
 from ..storage import Warehouse
 
 # ---------------------------------------------------------------------------
@@ -293,14 +293,16 @@ def _eps_surprise_rows(con: Any, ticker: str) -> list[dict[str, Any]]:
 
 
 def _reported_rows(con: Any, ticker: str) -> list[dict[str, Any]]:
-    """Fiscal-period rows, oldest first (approximation for fiscal ordering).
-    Read from staging, where empty Finnhub balance sheets are filled from SEC."""
+    """Filings, oldest first by period end. Not by (year, quarter): a 10-K is
+    quarter 0, which would put it before its own year's 10-Qs. Rows without
+    a period end count as oldest. Read from staging, where empty Finnhub
+    balance sheets are filled from SEC."""
     return _fetch_raw(
         con,
         "stg_financials_reported",
         "ticker = ?",
         [ticker],
-        "ORDER BY year, quarter",
+        "ORDER BY end_date NULLS FIRST, year, quarter",
         schema="staging",
     )
 
@@ -1048,24 +1050,25 @@ def _reported_concepts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
-def _reported_ttm(reported: list[dict[str, Any]], concepts: tuple[str, ...]) -> float | None:
-    """Trailing-twelve-months total of an income/cash-flow XBRL concept over
-    the last 4 filings. A missing concept in ANY of the last 4 filings
-    aborts the TTM (defensive, no silent partial sums)."""
-    vals: list[float] = []
-    for r in reported[-4:]:
-        v = next(
-            (
-                _num(d.get("value"))
-                for d in _reported_concepts(r["payload"])
-                if d.get("concept") in concepts
-            ),
-            None,
-        )
-        if v is None:
-            return None
-        vals.append(v)
-    return sum(vals)
+def _reported_yearly(reported: list[dict[str, Any]], concepts: tuple[str, ...]) -> float | None:
+    """Yearly rate of an income or cash-flow XBRL concept from the latest filing.
+
+    Finnhub's 10-Qs hold the fiscal year to date (a Q3 filing is nine
+    months) and annual 10-Ks are rare in the warehouse, so a sum of the last
+    four filings counted the same months up to three times. The latest
+    filing's value is scaled to a year by the span it covers instead
+    (`flow_annualizer`). None when that filing lacks the concept or a
+    readable span: no fallback to an older filing, so cash flow and capex
+    always come from the same report."""
+    if not reported:
+        return None
+    payload = reported[-1]["payload"]
+    scale = flow_annualizer(payload.get("startDate"), payload.get("endDate"))
+    value = next(
+        (_num(d.get("value")) for d in _reported_concepts(payload) if d.get("concept") in concepts),
+        None,
+    )
+    return value * scale if value is not None and scale is not None else None
 
 
 def _reported_latest(reported: list[dict[str, Any]], concepts: tuple[str, ...]) -> float | None:
@@ -1117,15 +1120,15 @@ def _fair_value(
     beta = _latest_series(basic, "beta") or 1.0
     r = FAIR_VALUE["risk_free_rate"] + beta * FAIR_VALUE["equity_risk_premium"]
 
-    # ---- DCF leg: TTM owner FCF, 5y stage-1 growth, TV ----
+    # ---- DCF leg: yearly owner FCF, 5y stage-1 growth, TV ----
     reported = _reported_rows(con, ticker)
     # a profile without a share count (sparse or ETF profiles) counts as no
     # profile: the legs that need shares are skipped
     shares_m = _num(profile["payload"].get("shareOutstanding")) if profile else None
     shares = shares_m * 1e6 if shares_m is not None else None
     dcf_ps: float | None = None
-    ocf = _reported_ttm(reported, _CF_OCF)
-    capex = _reported_ttm(reported, _CF_CAPEX)
+    ocf = _reported_yearly(reported, _CF_OCF)
+    capex = _reported_yearly(reported, _CF_CAPEX)
     owner_fcf = (ocf - capex) if (ocf is not None and capex is not None) else None
     if owner_fcf and owner_fcf > 0:
         # balance-sheet items are snapshots, not flows

@@ -24,7 +24,7 @@ centralized constants in the scoring module
 (`src/stockidence/mart/scoring.py`, `FAIR_VALUE`).
 
 **DCF leg (50%):**
-1. Trailing owner FCF = OperatingCashFlow − CapEx (Financials As Reported XBRL concepts, TTM).
+1. Trailing owner FCF = OperatingCashFlow − CapEx (Financials As Reported XBRL concepts) from the latest filing, scaled to a year by the span it covers. Finnhub's 10-Qs hold the fiscal year to date (a Q3 filing is nine months, so ×4/3) and 10-Ks are rare in the warehouse, so a sum of the last four filings would count the same months up to three times. A latest filing without both lines, or without a readable span, skips the DCF leg. Filings are ordered by period end, so a 10-K comes after its own year's 10-Qs.
 2. Stage-1 growth g = forward EPS growth (forward estimate from the earnings calendar annualized ×4; fallback to trailing EPS growth from EPS Surprises actuals, then to a proxy) (cap config, e.g. 20%); terminal growth g_ter = 2% (config).
 3. Discount rate r = CAPM: risk-free (config, ~4%) + Beta × market premium (config, 5%). WACC proxies initially.
 4. Firm value = Σ FCF·(1+g)^t/(1+r)^t over 5yr + terminal value / (1+r)^5; TV = FCF₅·(1+g_ter)/(r − g_ter).
