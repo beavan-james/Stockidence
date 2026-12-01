@@ -28,7 +28,12 @@ outperform while pooled return accuracy stays noisy.
   six, ×4/3 for nine), so roe, roa and fcf_to_assets are yearly rates in
   every quarter and the `*_chg_qoq` changes compare like with like. A
   filing without a readable span has no flows. Before 2026-12-01 the
-  flows were used as filed
+  flows were used as filed. Adopted as a correctness fix: in a
+  walk-forward on a copy of the prod warehouse (seeds 42, 7 and 123, same
+  stocks) it moved the quarterly top 20 vs the S&P from +1.33 to +1.74
+  pp/qtr (better in every seed, t 1.2 on the difference) and alpha from
+  −0.16 to +0.08 pp/qtr; the weekly top 10 vs the list went from +11.4 to
+  +9.4 bp/week, which is seed noise
 - **Blank inputs**: roe, debt_equity and current_ratio may be blank
   (`MAY_BE_BLANK`). They're undefined for banks and insurers (no current
   assets or liabilities) and for negative-equity firms, and XGBoost sends a
