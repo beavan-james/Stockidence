@@ -21,6 +21,14 @@ outperform while pooled return accuracy stays noisy.
   falls back to the sum of a filing's capex lines (flight equipment, oil and
   gas, real estate development, capital improvements, other PP&E) when it
   has no total line; unpaid capex and acquisitions don't count
+- **Yearly flows**: Finnhub's 10-Qs hold net income, operating cash flow
+  and capex for the fiscal year to date (a Q3 filing holds nine months),
+  and only 339 of about 27k filings are 10-Ks. Each filing's flows are
+  scaled to a year by the span they cover (×4 for three months, ×2 for
+  six, ×4/3 for nine), so roe, roa and fcf_to_assets are yearly rates in
+  every quarter and the `*_chg_qoq` changes compare like with like. A
+  filing without a readable span has no flows. Before 2026-12-01 the
+  flows were used as filed
 - **Blank inputs**: roe, debt_equity and current_ratio may be blank
   (`MAY_BE_BLANK`). They're undefined for banks and insurers (no current
   assets or liabilities) and for negative-equity firms, and XGBoost sends a

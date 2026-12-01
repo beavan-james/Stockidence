@@ -350,11 +350,31 @@ def _load_advanced_analytics(
     return df
 
 
+def _flow_annualizer(start_date, end_date) -> float | None:
+    """Factor that turns a filing's income and cash-flow lines into a yearly rate.
+
+    Those lines cover the filing's own span, which for most 10-Qs is the
+    fiscal year to date: a Q2 10-Q holds six months, a Q3 nine, a 10-K
+    twelve (a few 10-Qs hold three months only). Scaling by the span puts a
+    Q1 ROE and a Q3 ROE on the same yearly basis: 4 for three months, 2 for
+    six, 1 for twelve. None when the span is missing or not 1-4 quarters.
+    """
+    start = pd.to_datetime(start_date or None, errors="coerce")
+    end = pd.to_datetime(end_date or None, errors="coerce")
+    if pd.isna(start) or pd.isna(end):
+        return None
+    quarters = round((end - start).days / 91.3)
+    return 4 / quarters if 1 <= quarters <= 4 else None
+
+
 def _load_financials(wh: Warehouse, tickers: list[str] | None = None) -> pd.DataFrame:
     """Load PIT financials and extract key metrics from the payload JSON.
 
     Reads staging, not raw: stg_financials_reported is Finnhub's filings with
-    any empty balance sheet filled from the same filing on SEC EDGAR.
+    any empty balance sheet filled from the same filing on SEC EDGAR. Net
+    income, operating cash flow and capex are annualized by the span they
+    cover (`_flow_annualizer`); balance-sheet lines are levels and stay as
+    filed.
     """
     import json
 
@@ -481,6 +501,15 @@ def _load_financials(wh: Warehouse, tickers: list[str] | None = None) -> pd.Data
         if capex is None:
             capex = _sum_parts(CAPEX_PARTS)
 
+        # Flows to a yearly rate; a filing whose span can't be read has no flows.
+        filed_date = payload.get("filedDate", "")
+        end_date = payload.get("endDate", "")
+        scale = _flow_annualizer(payload.get("startDate"), end_date)
+        net_income, ocf, capex = (
+            v * scale if v is not None and scale is not None else None
+            for v in (net_income, ocf, capex)
+        )
+
         # Accounting identity fallback: Assets = Liabilities + Equity.
         # Many filings report only LiabilitiesAndStockholdersEquity without
         # a standalone liabilities line — derive it instead of dropping.
@@ -503,10 +532,7 @@ def _load_financials(wh: Warehouse, tickers: list[str] | None = None) -> pd.Data
             fcf / total_assets if fcf is not None and total_assets and total_assets > 0 else None
         )
 
-        # Filing date determines PIT availability
-        filed_date = payload.get("filedDate", "")
-        end_date = payload.get("endDate", "")
-
+        # Filing date (read above) determines PIT availability
         records.append(
             {
                 "ticker": ticker,
