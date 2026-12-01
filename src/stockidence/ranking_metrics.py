@@ -88,11 +88,12 @@ def validation_summary(quarters: pd.DataFrame, seeds: int) -> dict:
 
 
 def beta_alpha(picks: Sequence[float], bench: Sequence[float]) -> tuple[float | None, float | None]:
-    """Least-squares fit of the picks' quarterly return on the benchmark's.
+    """Least-squares fit of the picks' return on the benchmark's, one pair
+    per period (a quarter for the quarterly model, a week for the weekly).
 
     beta is how far the picks move per point the benchmark moves; alpha is
-    their average quarterly return beyond what that beta explains. None
-    when there are too few quarters or the benchmark never moved.
+    their average return per period beyond what that beta explains. None
+    when there are too few periods or the benchmark never moved.
     """
     n = len(picks)
     if n != len(bench) or n < 3 or max(bench) == min(bench):
