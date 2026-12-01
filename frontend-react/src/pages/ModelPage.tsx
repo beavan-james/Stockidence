@@ -44,12 +44,16 @@ function RankingQuality({ v }: { v: ModelValidation }) {
     <Section title="Ranking quality">
       <div className="grid gap-8 lg:grid-cols-[1fr_1.4fr]">
         <div>
-          <LeadFigure value={`${v.rank_ic >= 0 ? "+" : "−"}${Math.abs(v.rank_ic).toFixed(3)}`} />
-          <p className="mt-3 text-sm leading-relaxed text-ink-secondary">
-            Rank IC: the correlation between the model's order and the order stocks actually
-            finished in, pooled over {v.quarters} quarters. 0 is a random order.
-          </p>
-          <div className="mt-6 grid grid-cols-2 gap-5 border-t border-line pt-5">
+          {v.quarter_ic != null && (
+            <>
+              <LeadFigure value={`${v.quarter_ic >= 0 ? "+" : "−"}${Math.abs(v.quarter_ic).toFixed(3)}`} />
+              <p className="mt-3 text-sm leading-relaxed text-ink-secondary">
+                Rank IC: the correlation between the model's order and the order stocks actually finished in,
+                within each quarter, averaged over {v.quarters} quarters. 0 is a random order.
+              </p>
+            </>
+          )}
+          <div className={`grid grid-cols-2 gap-5 ${v.quarter_ic != null ? "mt-6 border-t border-line pt-5" : ""}`}>
             <Stat
               value={`${Math.round(v.precision10 * 100)}%`}
               label={`of the top 10 finished in the real top 10 (random ${Math.round(v.precision10_random * 100)}%)`}
@@ -82,7 +86,8 @@ function RankingQuality({ v }: { v: ModelValidation }) {
             </tbody>
           </table>
           <p className="mt-4 text-xs leading-relaxed text-ink-muted">
-            {v.test_rows.toLocaleString("en-US")} stock-quarters tested; trained on{" "}
+            {v.test_rows.toLocaleString("en-US")} stock-quarters tested
+            {v.seeds != null && v.seeds > 1 ? `, averaged over ${v.seeds} training runs` : ""}; trained on{" "}
             {v.train_rows.toLocaleString("en-US")} rows across {v.train_tickers} stocks,{" "}
             {snapshotLabel(v.train_first)} to {snapshotLabel(v.train_last)}.
           </p>
@@ -129,7 +134,15 @@ export function ModelPage() {
               </p>
               <div className="mt-6 grid grid-cols-2 gap-5 border-t border-line pt-5">
                 <Stat value={`${Math.round((o.summary.hit_rate_vs_spx ?? 0) * 100)}%`} label="of quarters beat the index" />
-                <Stat value={o.summary.quarters} label="quarters tested" />
+                {o.summary.avg_excess_vs_universe != null && (
+                  <Stat value={pp(o.summary.avg_excess_vs_universe)} label="lead over the whole list" />
+                )}
+                {o.summary.beta != null && (
+                  <Stat value={o.summary.beta.toFixed(2)} label="beta: how far it moves per point the index moves" />
+                )}
+                {o.summary.alpha != null && (
+                  <Stat value={pp(o.summary.alpha)} label="alpha: its lead once beta is taken out" />
+                )}
               </div>
               <div className="mt-7">
                 <ExcessBars quarters={o.track_record} height={96} />
