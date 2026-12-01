@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from ..ranking_metrics import beta_alpha
 from .ranking import _missing_table
 from .warehouse import _resilient
 
@@ -42,15 +43,21 @@ def get_weekly() -> dict:
 
 
 def _summary(rows: list[tuple]) -> dict:
-    """Average weekly lead of the top 10 over the S&P 500 and the list, and
-    the share of weeks beating the index. rows: (top10, universe, spx)."""
-    vs_spx = [t - s for t, _, s in rows if t is not None and s is not None]
+    """Average weekly lead of the top 10 over the S&P 500 and the list, the
+    share of weeks beating the index, and the top 10's beta and alpha vs the
+    S&P (how far it moves per point the index moves, and its average weekly
+    lead beyond that). rows: (top10, universe, spx)."""
+    paired = [(t, s) for t, _, s in rows if t is not None and s is not None]
+    vs_spx = [t - s for t, s in paired]
     vs_uni = [t - u for t, u, _ in rows if t is not None and u is not None]
+    beta, alpha = beta_alpha([t for t, _ in paired], [s for _, s in paired])
     return {
         "weeks": len(rows),
         "avg_excess_vs_spx": sum(vs_spx) / len(vs_spx) if vs_spx else None,
         "hit_rate_vs_spx": sum(1 for x in vs_spx if x > 0) / len(vs_spx) if vs_spx else None,
         "avg_excess_vs_universe": sum(vs_uni) / len(vs_uni) if vs_uni else None,
+        "beta": beta,
+        "alpha": alpha,
     }
 
 

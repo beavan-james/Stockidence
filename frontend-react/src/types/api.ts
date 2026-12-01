@@ -164,6 +164,9 @@ export interface WeeklySummary {
   avg_excess_vs_spx: number | null;
   hit_rate_vs_spx: number | null;
   avg_excess_vs_universe: number | null;
+  /** Fit of the top 10's weekly return on the S&P 500's; null under 3 weeks. */
+  beta: number | null;
+  alpha: number | null;
 }
 
 export interface WeeklyTrackWeek {

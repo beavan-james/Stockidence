@@ -165,6 +165,12 @@ export function WeeklyMethodPage() {
               <div className="mt-6 grid grid-cols-2 gap-5 border-t border-line pt-5">
                 <Stat value={`${Math.round((backtest.hit_rate_vs_spx ?? 0) * 100)}%`} label="of weeks beat the index" />
                 <Stat value={backtest.weeks} label="weeks tested" />
+                {backtest.beta != null && (
+                  <Stat value={backtest.beta.toFixed(2)} label="beta: how far it moves per point the index moves" />
+                )}
+                {backtest.alpha != null && (
+                  <Stat value={pp(backtest.alpha)} label="alpha: its weekly lead once beta is taken out" />
+                )}
               </div>
               <div className="mt-7">
                 <WeeklyExcessBars weeks={recent} height={96} />
