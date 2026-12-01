@@ -7,6 +7,8 @@ that records it.
 
 from __future__ import annotations
 
+import pytest
+
 from stockidence.service import ranking
 from stockidence.storage import Warehouse
 
@@ -61,3 +63,64 @@ def test_overview_validation_is_none_before_first_recorded_run(tmp_path, monkeyp
 
     assert overview["validation"] is None
     assert overview["track_record"] == []
+
+
+def _track(wh, rows):
+    with wh.connect() as con:
+        con.executemany(
+            "INSERT INTO mart.model_track_record"
+            " (quarter, top20_return, universe_return, spx_return, n_stocks, source)"
+            " VALUES (?, ?, ?, ?, 400, 'backtest')",
+            rows,
+        )
+
+
+def test_summary_leads_over_the_index_and_the_list_with_beta_and_alpha(tmp_path, monkeypatch):
+    wh = _warehouse(tmp_path, monkeypatch)
+    # The top 20 moves 1.5x the S&P plus 1 pp a quarter; the list trails it.
+    spx = [0.05, -0.04, 0.03, 0.10]
+    _track(
+        wh,
+        [
+            (f"2025-{m:02d}-{d}", 0.01 + 1.5 * s, s - 0.02, s)
+            for (m, d), s in zip([(3, 31), (6, 30), (9, 30), (12, 31)], spx)
+        ],
+    )
+
+    s = ranking.get_model_overview()["summary"]
+
+    assert s["quarters"] == 4
+    assert s["avg_excess_vs_spx"] == pytest.approx(0.01 + 0.5 * sum(spx) / 4)
+    assert s["hit_rate_vs_spx"] == 0.75
+    assert s["avg_excess_vs_universe"] == pytest.approx(0.03 + 0.5 * sum(spx) / 4)
+    assert s["hit_rate_vs_universe"] == 1.0
+    assert s["beta"] == pytest.approx(1.5)
+    assert s["alpha"] == pytest.approx(0.01)
+
+
+def test_summary_is_empty_before_the_first_track_record(tmp_path, monkeypatch):
+    _warehouse(tmp_path, monkeypatch)
+
+    s = ranking.get_model_overview()["summary"]
+
+    assert s["quarters"] == 0
+    assert s["avg_excess_vs_universe"] is None
+    assert s["beta"] is None and s["alpha"] is None
+
+
+def test_overview_serves_the_per_quarter_ic_once_a_run_records_it(tmp_path, monkeypatch):
+    wh = _warehouse(tmp_path, monkeypatch)
+    _insert(wh, "2026-10-03 23:53:00", 0.1424, 15916)
+    assert ranking.get_model_overview()["validation"]["quarter_ic"] is None
+
+    with wh.connect() as con:
+        con.execute(
+            f"INSERT INTO mart.model_validation ({_COLS}, quarter_ic, quarter_ic_t, seeds) VALUES"
+            " ('2026-12-01 04:04:00', '2026-09-30', 26, 10780, 0.0965, 0.0222, 1.25, 0.54,"
+            " 0.0213, 1.37, 0.58, 0.0107, 1.11, 0.5, 0.109, 0.024, 0.151, 0.060, 20870, 544,"
+            " '2012-09-30', '2026-06-30', 0.0239, 0.64, 3)"
+        )
+
+    v = ranking.get_model_overview()["validation"]
+    assert v["quarter_ic"] == 0.0239
+    assert v["seeds"] == 3
