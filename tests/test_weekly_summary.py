@@ -20,7 +20,13 @@ def test_summary_fits_the_top_10s_beta_and_alpha_on_the_index():
 
 
 def test_weeks_missing_a_return_are_left_out_of_the_fit():
-    rows = [(0.02, 0.0, 0.01), (None, 0.0, 0.02), (0.035, 0.0, 0.02), (0.005, 0.0, 0.0), (0.01, 0.0, None)]
+    rows = [
+        (0.02, 0.0, 0.01),
+        (None, 0.0, 0.02),
+        (0.035, 0.0, 0.02),
+        (0.005, 0.0, 0.0),
+        (0.01, 0.0, None),
+    ]
     s = weekly._summary(rows)
     assert s["beta"] == pytest.approx(1.5)
     assert s["alpha"] == pytest.approx(0.005)
