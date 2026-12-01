@@ -160,6 +160,8 @@ WEEKLY_SHORT_FEATURES = [
     "volume_ratio_13w",
     "range_1w",
     "vol_ratio",
+    "rev_1w_sector",  # last week's move against its sector's median that week
+    "mom_12_1",  # the past year's return without its latest four weeks
 ]
 WEEKLY_ALL_FEATURES = QUARTERLY_PRICE_FEATURES + FUNDAMENTAL_FEATURES + WEEKLY_SHORT_FEATURES
 
@@ -870,9 +872,11 @@ def _add_weekly_features(df: pd.DataFrame) -> pd.DataFrame:
     """Derived features for the weekly dataset, on top of _add_derived_features.
 
     Quarterly-scale momentum at weekly resolution plus short-horizon signals
-    (last week's move, oscillators, volume surge). Everything is known at the
-    row's Friday close; volume_ratio_13w compares this week's volume with the
-    13 weeks BEFORE it, so the current week never enters its own baseline.
+    (last week's move, also against its sector; oscillators; volume surge;
+    12-1 momentum, the year's return without its last four weeks). Everything
+    is known at the row's Friday close; volume_ratio_13w compares this week's
+    volume with the 13 weeks BEFORE it, so the current week never enters its
+    own baseline.
     """
     df["distance_from_52wk_high"] = df["close"] / df["max_252"] - 1
     df["macd_hist_pct"] = df["macd_hist"] / df["close"]
@@ -888,7 +892,19 @@ def _add_weekly_features(df: pd.DataFrame) -> pd.DataFrame:
     df["return_12m"] = g["close"].pct_change(52)
     baseline = g["volume"].transform(lambda s: s.shift(1).rolling(13, min_periods=8).mean())
     df["volume_ratio_13w"] = df["volume"] / baseline.replace(0, np.nan)
+    df["rev_1w_sector"] = _sector_relative(df, "return_1w")
+    df["mom_12_1"] = (1 + df["return_12m"]) / (1 + df["return_4w"]) - 1
     return df
+
+
+def _sector_relative(df: pd.DataFrame, col: str) -> pd.Series:
+    """`col` minus the median of its sector that week, over every stock in the
+    frame; a stock without a sector is measured against the whole week's
+    median. Short-term reversal: last week's winners against their own
+    sector tend to give some of it back."""
+    sector_median = df.groupby(["date", "sector"])[col].transform("median")
+    week_median = df.groupby("date")[col].transform("median")
+    return df[col] - sector_median.fillna(week_median)
 
 
 # ── Rolling return-distribution statistics ─────────────────────────────────────

@@ -19,7 +19,7 @@ const mean = (xs: number[]) => (xs.length ? xs.reduce((s, x) => s + x, 0) / xs.l
 const STEPS = [
   {
     title: "Snapshot every stock each Friday",
-    body: "After the close the model reads the same 13 inputs the quarterly model uses: momentum, risk and fundamentals from the latest filing as of that date. Only stocks that landed the week's last close are scored, so a failed price fetch can't rank a stale snapshot.",
+    body: "After the close the model reads the quarterly model's 13 inputs (momentum, risk and fundamentals from the latest filing as of that date) plus two short-term ones: last week's move against its sector, and the past year's return without its latest month. Only stocks that landed the week's last close are scored, so a failed price fetch can't rank a stale snapshot.",
   },
   {
     title: "Learn what next week's winners looked like",
@@ -212,9 +212,9 @@ export function WeeklyMethodPage() {
         title="What it looks at"
         intro={
           d && d.weights.length > 0
-            ? "The same 13 inputs as the quarterly model."
+            ? "The quarterly model's 13 inputs plus two short-term ones."
             : !weekly.isPending &&
-              "The same 13 inputs as the quarterly model. How much each one counts is published with the next Friday run."
+              "The quarterly model's 13 inputs plus two short-term ones. How much each one counts is published with the next Friday run."
         }
       >
         {weekly.isPending ? (

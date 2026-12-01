@@ -62,6 +62,11 @@ FEATURES = [
     "current_ratio",
     "cash_to_assets",
     "fcf_to_assets",
+    # Weekly only, on top of the quarterly model's core 13: last week's move
+    # against its sector (short-term reversal) and 12-1 momentum. Adopted
+    # 2026-12-01 on the walk-forward in Model/README.md.
+    "rev_1w_sector",
+    "mom_12_1",
 ]
 # Undefined rather than missing for banks and insurers (no current assets or
 # liabilities) and for negative-equity firms, so a row may leave these blank:
