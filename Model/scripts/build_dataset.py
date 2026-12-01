@@ -40,6 +40,7 @@ import numpy as np
 import pandas as pd
 
 from stockidence.staging.sp500_membership import RENAMES
+from stockidence.staging.staging import report_section_items
 from stockidence.storage import Warehouse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -442,7 +443,7 @@ def _load_financials(wh: Warehouse, tickers: list[str] | None = None) -> pd.Data
         # balance-sheet values take precedence over duplicated cash-flow values.
         concepts: dict[str, float] = {}
         for section in ("bs", "cf", "ic"):
-            for item in report.get(section, []):
+            for item in report_section_items(report.get(section)):
                 concepts.setdefault(item["concept"], item.get("value"))
 
         def _to_float(v) -> float | None:

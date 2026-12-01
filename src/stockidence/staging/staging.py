@@ -15,7 +15,22 @@ flows through next run).
 
 from __future__ import annotations
 
+from typing import Any
+
 from ..storage import Warehouse, one_row
+
+
+def report_section_items(section: Any) -> list[dict[str, Any]]:
+    """A filing's report.bs / ic / cf as a list of {concept, value, ...}
+    rows, the shape Finnhub serves almost every filing in. A few old filings
+    come as one {concept: value} object instead (ECHO's 2012 10-Q, filed by
+    the ticker's previous owner), so readers go through this, not the raw
+    section."""
+    if isinstance(section, dict):
+        return [{"concept": concept, "value": value} for concept, value in section.items()]
+    if isinstance(section, list):
+        return [item for item in section if isinstance(item, dict) and item.get("concept")]
+    return []
 
 
 def rebuild_prices_daily(warehouse: Warehouse, ticker: str) -> int:

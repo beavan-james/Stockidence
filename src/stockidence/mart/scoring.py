@@ -21,6 +21,7 @@ from datetime import UTC, date, datetime, time
 from itertools import pairwise
 from typing import Any
 
+from ..staging.staging import report_section_items
 from ..storage import Warehouse
 
 # ---------------------------------------------------------------------------
@@ -1029,7 +1030,11 @@ def _reported_concepts(payload: dict[str, Any]) -> list[dict[str, Any]]:
     list. Concept names are stripped of their taxonomy prefix (us-gaap_...)."""
     flat = payload.get("data")
     if flat is None:
-        flat = [d for section in payload.get("report", {}).values() for d in section]
+        flat = [
+            d
+            for section in payload.get("report", {}).values()
+            for d in report_section_items(section)
+        ]
     out: list[dict[str, Any]] = []
     for d in flat or []:
         row = dict(d)

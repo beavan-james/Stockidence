@@ -1,4 +1,5 @@
-"""Fundamental ratios: which XBRL lines count as cash and as capex.
+"""Fundamental ratios: which XBRL lines count as cash and as capex, and
+both shapes a filing's report sections come in.
 
 No network: the warehouse is a temporary DuckDB file holding staged filings."""
 
@@ -9,6 +10,8 @@ import json
 import pandas as pd
 import pytest
 
+from stockidence.mart.scoring import _reported_concepts
+from stockidence.staging.staging import report_section_items
 from stockidence.storage import Warehouse
 from stockidence.weekly import _build_dataset_module
 
@@ -19,6 +22,17 @@ def item(concept, value):
 
 ASSETS = item("Assets", 100.0)
 OCF = item("NetCashProvidedByUsedInOperatingActivities", 50.0)
+
+# An old filing with each section as one {concept: value} object (ECHO's
+# 2012 10-Q), which stopped the whole dataset build on 2026-11-30.
+OLD_FORMAT = {
+    "bs": {"Assets": 200.0, "CashAndCashEquivalentsAtCarryingValue": 20.0},
+    "cf": {
+        "NetCashProvidedByUsedInOperatingActivities": 30.0,
+        "PaymentsToAcquirePropertyPlantAndEquipment": 10.0,
+    },
+    "ic": {"NetIncomeLoss": 4.0, "echo:OtherExpense": 1.0},
+}
 
 FILINGS = {
     # cash shown only with restricted cash included (CVX, GE, DHR)
@@ -55,6 +69,7 @@ FILINGS = {
     },
     # unpaid capex is a non-cash disclosure, not capex
     "UNPAID": {"bs": [ASSETS], "cf": [OCF, item("CapitalExpendituresIncurredButNotYetPaid", 4.0)]},
+    "OBJECTS": OLD_FORMAT,
 }
 
 
@@ -98,3 +113,23 @@ def test_total_capex_line_wins(ratios):
 
 def test_unpaid_capex_is_not_capex(ratios):
     assert pd.isna(ratios.loc["UNPAID", "fcf_to_assets"])
+
+
+def test_an_old_filing_with_object_sections_still_parses(ratios):
+    row = ratios.loc["OBJECTS"]
+    assert row["cash_to_assets"] == pytest.approx(0.10)
+    assert row["fcf_to_assets"] == pytest.approx((30 - 10) / 200)
+    assert row["roa"] == pytest.approx(4 / 200)
+
+
+def test_section_items_reads_both_shapes_and_skips_junk():
+    assert report_section_items([ASSETS, "Assets", {"value": 1.0}]) == [ASSETS]
+    assert report_section_items({"Assets": 1.0}) == [{"concept": "Assets", "value": 1.0}]
+    assert report_section_items(None) == []
+    assert report_section_items("Assets") == []
+
+
+def test_fair_value_reads_object_sections():
+    concepts = {d["concept"]: d["value"] for d in _reported_concepts({"report": OLD_FORMAT})}
+    assert concepts["NetIncomeLoss"] == 4.0
+    assert concepts["Assets"] == 200.0
