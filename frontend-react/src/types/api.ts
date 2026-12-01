@@ -127,6 +127,12 @@ export interface ModelValidation {
   train_tickers: number;
   train_first: string;
   train_last: string;
+  /** Rank IC within each quarter, averaged; null on runs before it was recorded.
+   *  rank_ic is the older pooled correlation, kept for comparison only. */
+  quarter_ic: number | null;
+  quarter_ic_t: number | null;
+  /** Training seeds each quarter's metrics are averaged over. */
+  seeds: number | null;
 }
 
 export interface ModelOverview {
@@ -137,6 +143,12 @@ export interface ModelOverview {
     quarters: number;
     avg_excess_vs_spx: number | null;
     hit_rate_vs_spx: number | null;
+    /** Lead over the whole equal-weight list. */
+    avg_excess_vs_universe: number | null;
+    hit_rate_vs_universe: number | null;
+    /** Fit of the top 20's quarterly return on the S&P 500's. */
+    beta: number | null;
+    alpha: number | null;
   };
   /** Null until a retrain records it. */
   validation: ModelValidation | null;
