@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from ..ranking_metrics import beta_alpha
 from .models import RankedTicker
 from .warehouse import _resilient
 
@@ -234,21 +235,44 @@ def get_model_overview() -> dict:
         }
         for q, t, u, s, n, src in track
     ]
-    vs_spx = [
-        q["top20_return"] - q["spx_return"]
-        for q in quarters
-        if q["top20_return"] is not None and q["spx_return"] is not None
-    ]
     return {
         "as_of": latest.isoformat() if latest else None,
         "weights": [{"feature": f, "share": w / total} for f, w in weights],
         "track_record": quarters,
-        "summary": {
-            "quarters": len(vs_spx),
-            "avg_excess_vs_spx": sum(vs_spx) / len(vs_spx) if vs_spx else None,
-            "hit_rate_vs_spx": (sum(1 for x in vs_spx if x > 0) / len(vs_spx)) if vs_spx else None,
-        },
+        "summary": _track_summary(quarters),
         "validation": validation,
+    }
+
+
+def _track_summary(quarters: list[dict]) -> dict:
+    """The top 20's average quarterly lead over the S&P 500 and over the
+    whole equal-weight list, the share of quarters it led, and its beta and
+    alpha vs the S&P (how far it moves per point the index moves, and its
+    average lead beyond that)."""
+
+    def lead(bench: str) -> list[tuple[float, float]]:
+        return [
+            (q["top20_return"], q[bench])
+            for q in quarters
+            if q["top20_return"] is not None and q[bench] is not None
+        ]
+
+    def avg(pairs: list[tuple[float, float]]) -> float | None:
+        return sum(t - b for t, b in pairs) / len(pairs) if pairs else None
+
+    def hit_rate(pairs: list[tuple[float, float]]) -> float | None:
+        return sum(1 for t, b in pairs if t > b) / len(pairs) if pairs else None
+
+    vs_spx, vs_list = lead("spx_return"), lead("universe_return")
+    beta, alpha = beta_alpha([t for t, _ in vs_spx], [b for _, b in vs_spx])
+    return {
+        "quarters": len(vs_spx),
+        "avg_excess_vs_spx": avg(vs_spx),
+        "hit_rate_vs_spx": hit_rate(vs_spx),
+        "avg_excess_vs_universe": avg(vs_list),
+        "hit_rate_vs_universe": hit_rate(vs_list),
+        "beta": beta,
+        "alpha": alpha,
     }
 
 
