@@ -203,9 +203,27 @@ Monday's open, sold at Friday's close. Code lives in
 
 ### Spec
 
-- **Objective, hyperparameters, inputs**: same as the quarterly model
-  (`rank:ndcg`, core-13, 150 rounds, depth 3, eta 0.05, seed 42); each
-  week's cohort is one query group graded into return quintiles
+- **Objective, hyperparameters**: same as the quarterly model
+  (`rank:ndcg`, 150 rounds, depth 3, eta 0.05, seed 42); each week's
+  cohort is one query group graded into return quintiles
+- **Inputs (15)**: the quarterly model's core-13 plus two short-term ones,
+  built in `_add_weekly_features`:
+  - `rev_1w_sector`: last week's return minus its sector's median that
+    week (the whole week's median for a stock without a sector)
+  - `mom_12_1`: 12-1 momentum, the 52-week return without the latest four
+    weeks, `(1 + return_12m) / (1 + return_4w) − 1`
+
+  Adopted 2026-12-01 on the walk-forward below (411 weeks from 2019, true
+  S&P 500 members, yearly flows, the same rows for both, 3 seeds). Top 10
+  vs list went from +9.4 to +22.6 bp/week (t 1.2 on its own): +13.3
+  paired (t 1.7), higher in every seed (20.7, 28.0, 19.2 vs 11.8, 9.6, 6.6
+  for seeds 42, 7, 123). Alpha moved from −16.1 to −4.1 bp/week, beta
+  stays near 1.8, and the top 10 turns over 51% of its names a week
+  instead of 32%. On the earlier year-to-date filings the same pair added
+  only +4.4 (t 0.6), and there, with beta regressed out of the score
+  before picking, every variant led by about 0: most of the lead is still
+  market exposure. Value, investment and earnings-surprise inputs were
+  tested in the same run and each did worse
 - **Blank inputs**: as the quarterly model, roe, debt_equity and
   current_ratio may be blank. It took the weekly cohort from 298 to 346
   stocks, and on the same stocks it moved top-10 excess by +5.9, +7.0 and
