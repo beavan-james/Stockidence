@@ -1,0 +1,103 @@
+"""Walk-forward metrics for the quarterly ranking model.
+
+The notebook scores every test quarter once per training seed. A single
+seed's top 20 can move the headline by a point or more, so each metric is
+computed per seed and quarter, then averaged over the seeds within the
+quarter. Means, t-stats and hit rates count quarters, not seed-quarters.
+
+The rank IC is per quarter: the Spearman correlation between the model's
+order and the order stocks finished in, within one quarter's cohort, then
+averaged over quarters. One correlation pooled over every stock-quarter
+mostly rewards scores that run high in quarters that went on to rise
+(volatile cohorts after a sell-off), which is market timing, not ranking.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import pandas as pd
+
+
+def _one_quarter(g: pd.DataFrame) -> dict:
+    """Metrics for one seed's ranking of one quarter's cohort."""
+    g = g.sort_values("pred", ascending=False)
+    real = g["real"]
+    universe = real.mean()
+    finished = real.rank(ascending=False, method="first")  # 1 = highest realized return
+    return {
+        "n": len(g),
+        "universe": universe,
+        "top20": real.head(20).mean(),
+        "top10_exc": real.head(10).mean() - universe,
+        "top25_exc": real.head(25).mean() - universe,
+        "topq_exc": real.head(len(g) // 5).mean() - universe,
+        "prec10": (finished.head(10) <= 10).mean(),
+        "prec25": (finished.head(25) <= 25).mean(),
+        "ic": g["pred"].corr(real, method="spearman"),
+    }
+
+
+def quarter_results(scored: pd.DataFrame) -> pd.DataFrame:
+    """One row per test quarter, every metric averaged over the seeds.
+
+    `scored` holds one row per (seed, date, stock): `pred` is the model's
+    score and `real` the realized next-quarter return.
+    """
+    import pandas as pd
+
+    per_seed = pd.DataFrame(
+        [{"date": d, **_one_quarter(g)} for (_, d), g in scored.groupby(["seed", "date"])]
+    )
+    return per_seed.groupby("date", as_index=False).mean()
+
+
+def tstat(values: pd.Series) -> float:
+    return float(values.mean() / (values.std(ddof=1) / math.sqrt(len(values))))
+
+
+def pooled_ic(scored: pd.DataFrame) -> float:
+    """The old headline IC, one correlation over every stock-quarter,
+    averaged over seeds. Recorded for comparison with earlier runs only."""
+    by_seed = [g["pred"].corr(g["real"], method="spearman") for _, g in scored.groupby("seed")]
+    return float(sum(by_seed) / len(by_seed))
+
+
+def validation_summary(quarters: pd.DataFrame, seeds: int) -> dict:
+    """Headline walk-forward numbers from quarter_results' output. Excess is
+    vs the cohort's equal-weight mean; a hit is a quarter with positive excess."""
+    out = {
+        "quarters": len(quarters),
+        "test_rows": int(quarters["n"].sum()),
+        "seeds": seeds,
+        "quarter_ic": float(quarters["ic"].mean()),
+        "quarter_ic_t": tstat(quarters["ic"]),
+    }
+    for head in ("top10", "top25", "topq"):
+        excess = quarters[f"{head}_exc"]
+        out[f"{head}_excess"] = float(excess.mean())
+        out[f"{head}_t"] = tstat(excess)
+        out[f"{head}_hit"] = float((excess > 0).mean())
+    for k in (10, 25):
+        out[f"precision{k}"] = float(quarters[f"prec{k}"].mean())
+        out[f"precision{k}_random"] = float((k / quarters["n"]).mean())
+    return out
+
+
+def beta_alpha(picks: Sequence[float], bench: Sequence[float]) -> tuple[float | None, float | None]:
+    """Least-squares fit of the picks' quarterly return on the benchmark's.
+
+    beta is how far the picks move per point the benchmark moves; alpha is
+    their average quarterly return beyond what that beta explains. None
+    when there are too few quarters or the benchmark never moved.
+    """
+    n = len(picks)
+    if n != len(bench) or n < 3 or max(bench) == min(bench):
+        return None, None
+    mean_p, mean_b = sum(picks) / n, sum(bench) / n
+    var_b = sum((b - mean_b) ** 2 for b in bench)
+    beta = sum((p - mean_p) * (b - mean_b) for p, b in zip(picks, bench)) / var_b
+    return beta, mean_p - beta * mean_b

@@ -153,6 +153,13 @@ _ADDED_COLUMNS: dict[str, list[tuple[str, str]]] = {
     "staging.stg_news_articles": [("feed", "VARCHAR"), ("items", "VARCHAR[]")],
     "mart.news_digests": [("sp500_return", "DOUBLE"), ("vix", "DOUBLE")],
     "mart.news_digest_stories": [("event", "DOUBLE"), ("size", "DOUBLE")],
+    # rank_ic stays the pooled correlation earlier runs recorded;
+    # quarter_ic is the within-quarter one the Model page shows.
+    "mart.model_validation": [
+        ("quarter_ic", "DOUBLE"),
+        ("quarter_ic_t", "DOUBLE"),
+        ("seeds", "INTEGER"),
+    ],
 }
 
 
@@ -692,7 +699,8 @@ class Warehouse:
             # used to only print these, and its output lives in a container
             # every deploy recreates, so they were lost between retrains.
             # Excess returns are vs the cohort's equal-weight mean; hit rates
-            # are the share of quarters with positive excess.
+            # are the share of quarters with positive excess. Each metric is
+            # averaged over the training seeds (ranking_metrics).
             con.execute(
                 """
                 CREATE TABLE IF NOT EXISTS mart.model_validation (
