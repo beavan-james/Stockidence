@@ -8,7 +8,7 @@
 **A quarterly stock-ranking model, and a site built around it.** Every quarter
 an XGBoost `rank:ndcg` model orders US stocks by how likely each is to beat
 the rest of the list over the next three months — every stock in a ~500-name
-universe with enough price and fundamentals history (328 in the Q4 2026
+universe with enough price and fundamentals history (464 in the Q4 2026
 ranking). It ranks; it
 does not predict prices.
 
@@ -87,6 +87,7 @@ caching layer exists to solve, not a problem to buy around.
 | **Alpha Vantage** | Top gainers/losers, earnings call transcript, macro indicators (inflation, CPI, unemployment, fed funds, natural gas, real GDP), commodities (gold/silver) |     [Alpha Vantage API Documentation](https://www.alphavantage.co/documentation/)      |
 | **FRED**         | Market-wide daily index levels — CBOE VIX (`VIXCLS`, since 1990) and S&P 500 price index (`SP500`, ~10y daily history); read as point-in-time market-regime features by the ML model datasets, not the deterministic scorer | [FRED Series Observations API](https://fred.stlouisfed.org/docs/api/fred/series_observations.html) |
 | **SEC EDGAR**     | The tracked companies' 8-Ks (the news digests' company stories), SEC's ticker → CIK list, and balance sheets Finnhub serves empty; free, keyless, a named User-Agent (`SEC_USER_AGENT`) | [`API.md`](API.md) |
+| **fja05680/sp500 (GitHub)** | S&P 500 membership history since 1996 (`sp500_ticker_start_end.csv`), fetched monthly; training and backtests count a stock only while it was in the index, and the live list keeps today's members | [fja05680/sp500](https://github.com/fja05680/sp500) |
 | **Fed · BLS · SEC · FTC feeds** | Government releases for the news digests' macro and policy stories: FOMC statements and minutes, BLS headline numbers, SEC press releases, FTC competition releases (public RSS, robots.txt obeyed) | [`API.md`](API.md) |
 
 The full endpoint list — grouped by the scoring category each feeds — is in
@@ -130,79 +131,63 @@ The production model is validated with **walk-forward backtesting**: for
 every quarter from 2019 to mid-2025 the ranker trains only on snapshots
 before that quarter, then its picks are graded on the returns that
 followed — 26 out-of-sample quarters. No lookahead: features are
-point-in-time snapshots, targets are forward returns.
+point-in-time snapshots, targets are forward returns, and a stock counts
+only for the quarters it was in the S&P 500.
 
-**Latest walk-forward** (2026-11-01, with the query-group fix below; local
-warehouse copy, 15,569 rows × 377 tickers, snapshots 2012-09-30 →
-2026-03-31):
-
-| Metric | Result |
-| ------ | ------ |
-| Top-20 vs S&P 500 | **+4.77 pp/qtr** (t=+2.19), beats the index **73%** of quarters |
-| Top-20 vs the whole ranked list | **+4.47 pp/qtr** |
-| Out-of-sample quarters / test rows | 26 / 7,661 |
-
-Year by year, top-20 vs S&P 500 (pp/qtr, quarters ahead): 2019 +3.63 (3/4),
-2020 +10.48 (4/4), 2021 −0.48 (3/4), 2022 −0.29 (2/4), 2023 +11.69 (4/4),
-2024 −0.41 (1/4), 2025 +12.82 (2/2).
-
-**Ranking quality** (same walk-forward run):
+**Latest walk-forward** (2026-12-02, the 15-seed ensemble, run on the
+server on the prod dataset built 2026-12-01; 10,780 test rows, trained on
+20,870 rows × 544 stocks, snapshots 2012-09-30 → 2026-06-30):
 
 | Metric | Result |
 | ------ | ------ |
-| Rank IC, pooled (predicted vs realized rank) | +0.130 (random = 0) |
-| Top-10 excess over universe mean | +5.09 pp/qtr (t=+1.63, positive 69% of quarters) |
-| Top-25 excess over universe mean | +4.55 pp/qtr (t=+2.34, positive 77% of quarters) |
-| Top-quintile excess | +3.12 pp/qtr (t=+2.30, positive 69% of quarters) |
-| Precision@10 (predicted top-10 ∩ realized top-10) | 18.5% (random 3.4%) |
-| Precision@25 | 22.3% (random 8.5%) |
+| Top-20 vs S&P 500 | **+1.50 pp/qtr** (t=+0.7), ahead in 46% of quarters |
+| Top-20 vs the whole ranked list | **+2.37 pp/qtr** (t=+1.3) |
+| Beta / alpha vs the S&P 500 | 1.58 / −0.66 pp/qtr |
+| Rank IC within each quarter | +0.024 (t=+0.65; random = 0) |
+| Top-10 / top-25 / top-fifth excess over the list | +2.44 / +2.29 / +1.16 pp/qtr |
+| Precision@10 / @25 | 11.5% / 16.3% (random 2.4% / 6.0%) |
 
-**Query-group fix (2026-11-01).** XGBoost's `set_group` reads consecutive
-row counts, but the dataset arrives in (ticker, date) order, so each
-"query group" used to be a block of mostly one ticker's history instead of
-one quarter's cohort. The notebook now sorts by date first. On the same
-data the fix moved rank IC +0.144 → +0.130, top-10 excess +6.49 → +5.09 and
-top-20 vs S&P +5.65 → +4.77 pp/qtr. Averaged over 8 seeds the fix costs
-about 1.2 pp/qtr of top-10 excess (paired t=−1.4, not significant) and
-0.3 pp/qtr against the S&P; top-quintile excess is unchanged. The pooled-IC
-drop is the old groups rewarding cross-quarter ordering; per-date IC barely
-moved (+0.071 → +0.065).
+**The weekly model** (Stocks of the Week, 411 walk-forward weeks from
+2019, latest Friday run): top 10 vs S&P 500 +0.15 pp/week, vs the list
++0.19 (t=+0.97), beta 1.72, alpha −0.06 pp/week.
 
-The live Q4 2026 ranking and the website's track record still come from the
-2026-10-03 retrain, which predates the fix (rank IC +0.142, top-20 vs S&P
-+4.57 pp/qtr, 26 quarters / 7,691 test rows, fit on 15,916 rows × 380
-tickers). They pick up the fix at the next quarterly retrain (2027-01-01)
-or a manual `model_retrain`.
+The full spec, every measurement choice and how each number changed are in
+[`Model/README.md`](Model/README.md).
 
-**What it weighs now** (share of a typical stock's score, Q4 2026 ranking):
-average daily range 25%, worst 1-year drawdown 21%, 1-year price swing 12%,
-cash / assets 7%, distance from 52-week high 6%, return on assets 6%,
-12-month return 5%, everything else ≤5%.
+### How the numbers changed
+
+The first published track record (2026-10-03 retrain) had the top 20
++4.57 pp/qtr ahead of the S&P with a pooled rank IC of +0.142. Its
+universe was the warehouse's tickers, none of them delisted, which
+flattered the volatile names this model favours most. Rebuilding the
+universe point in time from the S&P 500's membership history and
+backfilling the former members that still trade brought the lead to about
+1.5 pp/qtr. The rank IC is now measured within each quarter (the pooled
+figure mostly rewards market timing), results come from a 15-seed
+ensemble rather than one seed, and the top 20 is compared with the ranked
+list as well as the index, with beta and alpha.
 
 ### Honest limits
 
-- **Quarterly grain, slow feedback.** Only ~4 fresh observations per year —
-  regime shifts (e.g. 2021–2022 and 2024, when the model roughly tracked
-  the index) take quarters to detect, and with 26 quarters the
-  excess-return t-stats only reach +1.6 to +2.3.
+- **Mostly market exposure.** Beta 1.58 and alpha about zero: the top 20
+  led the S&P by 3.1 pp in the 20 up quarters and trailed it by 3.8 in the
+  6 down ones, and 82% of its picks sit in the list's most volatile fifth.
+  The weekly list is the same story (beta 1.72).
+- **Quarterly grain, slow feedback.** Only ~4 fresh observations per year,
+  and no t-stat clears 2 over 26 quarters.
+- **Seed noise.** One seed's lead ranges from about −0.2 to +2.6 pp/qtr,
+  and the same seed gives a different model on macOS and Linux; even two
+  15-seed ensembles land up to 0.7 pp apart.
+- **Delisted stocks are missing.** Twelve Data's free tier returns nothing
+  for tickers that stopped trading, so the warehouse lacks about a quarter
+  of the 2012 index and 1% of 2025's. That flatters absolute returns; read
+  the lead over the list.
 - **Why validation starts in 2019 when data goes back to 2012.** 2019-01-01
   is the first walk-forward *test* cutoff (`CUTOFFS` in the notebook), not a
-  data filter — `build_dataset.py` loads everything from 2012 on. The
-  2012→2018 years are not discarded: they train every cutoff's model and
-  warm up the trailing features (SMA200, 252-day vol/drawdown, 12-month
-  returns all need a year-plus of history before the first test quarter).
-  Starting tests earlier would grade the model on barely-trained fits.
-- **Risk-profile concentration.** In the latest retrain the three risk
-  inputs (daily range, drawdown, price swing) explain ~59% of a typical
-  score, so top cohorts can concentrate in volatile, high-beta names — it
-  ranks, it does not manage risk.
-- **Flat years:** in 2021, 2022 and 2024 the top 20 trailed the S&P by
-  0.3–0.5 pp/qtr (2024 ahead in only 1 of 4 quarters): the model can lag
-  for several quarters at a time.
-- **Mostly a bull-market sample** (2019→2025 window); the 2022 drawdown is
-  the only sustained bear market in the validation period.
-- **Overlapping cohorts:** the same names recur across adjacent quarters, so
-  effective independence is lower than 7,661 rows suggests.
+  data filter. The 2012→2018 years train every cutoff's model and warm up
+  the trailing features (SMA200, 252-day vol/drawdown, 12-month returns).
+- **Mostly a bull-market sample** (2019→2025 window); 2022 is the only
+  sustained bear market in the validation period.
 
 Harness lives in `Model/notebooks/production_ranking_model.ipynb`
 (walk-forward cells + S&P benchmark + artifact export); the model spec,
@@ -240,7 +225,7 @@ Paths and service wiring already default correctly in compose.
 docker compose up --build -d
 ```
 
-- The warehouse (about 10 GB) rides along as a `./data` volume. The
+- The warehouse (about 12 GB) rides along as a `./data` volume. The
   `warehouse_backup` job copies it to S3 every night at 03:15 New York time,
   and `/api/health` reports how old the latest backup is.
 - First boot against an empty `./data`: restore the latest backup (don't
