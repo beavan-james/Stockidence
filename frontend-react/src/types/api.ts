@@ -131,7 +131,7 @@ export interface ModelValidation {
    *  rank_ic is the older pooled correlation, kept for comparison only. */
   quarter_ic: number | null;
   quarter_ic_t: number | null;
-  /** Training seeds each quarter's metrics are averaged over. */
+  /** Training seeds whose scores are averaged into each quarter's ranking. */
   seeds: number | null;
 }
 

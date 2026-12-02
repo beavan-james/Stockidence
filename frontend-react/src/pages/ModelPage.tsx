@@ -87,7 +87,7 @@ function RankingQuality({ v }: { v: ModelValidation }) {
           </table>
           <p className="mt-4 text-xs leading-relaxed text-ink-muted">
             {v.test_rows.toLocaleString("en-US")} stock-quarters tested
-            {v.seeds != null && v.seeds > 1 ? `, averaged over ${v.seeds} training runs` : ""}; trained on{" "}
+            {v.seeds != null && v.seeds > 1 ? `, each ranked by the average of ${v.seeds} training runs` : ""}; trained on{" "}
             {v.train_rows.toLocaleString("en-US")} rows across {v.train_tickers} stocks,{" "}
             {snapshotLabel(v.train_first)} to {snapshotLabel(v.train_last)}.
           </p>

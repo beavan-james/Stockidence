@@ -1,17 +1,31 @@
-"""Walk-forward metrics for the quarterly ranking model: rank IC is measured
-within each quarter, and seeds are averaged within a quarter before any
-mean, t-stat or hit rate is taken over quarters."""
+"""Walk-forward metrics for the quarterly ranking model: each quarter is one
+ranking, the seeds' scores averaged per stock, and rank IC is measured
+within each quarter."""
 
 from __future__ import annotations
 
 import pandas as pd
 import pytest
 
-from stockidence.ranking_metrics import beta_alpha, pooled_ic, quarter_results, validation_summary
+from stockidence.ranking_metrics import (
+    beta_alpha,
+    pooled_ic,
+    quarter_results,
+    seed_ensemble,
+    validation_summary,
+)
 
 
 def _quarter(date: str, preds: list[float], reals: list[float], seed: int = 42) -> pd.DataFrame:
-    return pd.DataFrame({"seed": seed, "date": pd.Timestamp(date), "pred": preds, "real": reals})
+    return pd.DataFrame(
+        {
+            "seed": seed,
+            "date": pd.Timestamp(date),
+            "ticker": [f"T{i:02d}" for i in range(len(preds))],
+            "pred": preds,
+            "real": reals,
+        }
+    )
 
 
 def test_rank_ic_is_within_each_quarter_not_pooled():
@@ -31,29 +45,28 @@ def test_rank_ic_is_within_each_quarter_not_pooled():
     assert pooled_ic(scored) > 0.5
 
 
-def test_seeds_are_averaged_within_the_quarter():
-    reals = [0.01 * i for i in range(25)]
-    best_first = [float(i) for i in range(25)]
-    worst_first = [float(-i) for i in range(25)]
+def test_the_ensemble_ranks_by_each_stocks_average_score():
+    # Each seed puts a different stock first; on average T01 leads.
+    reals = [0.01, 0.05, 0.02]
     scored = pd.concat(
         [
-            _quarter("2021-01-01", best_first, reals, seed=42),
-            _quarter("2021-01-01", worst_first, reals, seed=7),
+            _quarter("2021-01-01", [1.0, 0.6, 0.0], reals, seed=42),
+            _quarter("2021-01-01", [0.0, 0.6, 1.0], reals, seed=7),
         ]
     )
 
-    quarters = quarter_results(scored)
+    ranked = seed_ensemble(scored)
 
+    assert ranked["ticker"].tolist() == ["T00", "T01", "T02"]
+    assert ranked["pred"].tolist() == pytest.approx([0.5, 0.6, 0.5])
+    assert ranked["real"].tolist() == pytest.approx(reals)
+    assert ranked.sort_values("pred", ascending=False)["ticker"].iloc[0] == "T01"
+    quarters = quarter_results(ranked)
     assert len(quarters) == 1
-    assert quarters["n"].iloc[0] == 25
-    universe = sum(reals) / 25
-    top10_best = sum(reals[-10:]) / 10 - universe
-    top10_worst = sum(reals[:10]) / 10 - universe
-    assert quarters["top10_exc"].iloc[0] == pytest.approx((top10_best + top10_worst) / 2)
-    assert quarters["ic"].iloc[0] == pytest.approx(0.0)
+    assert quarters["n"].iloc[0] == 3
 
 
-def test_summary_counts_quarters_not_seed_quarters():
+def test_summary_counts_stocks_and_quarters_not_seeds():
     reals = [0.01 * i for i in range(20)]
     scored = pd.concat(
         [
@@ -63,7 +76,7 @@ def test_summary_counts_quarters_not_seed_quarters():
         ]
     )
 
-    summary = validation_summary(quarter_results(scored), seeds=3)
+    summary = validation_summary(quarter_results(seed_ensemble(scored)), seeds=3)
 
     assert summary["quarters"] == 3
     assert summary["test_rows"] == 60
