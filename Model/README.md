@@ -47,7 +47,8 @@ outperform while pooled return accuracy stays noisy.
   rows are sorted by date before `set_group`, which reads consecutive row
   counts
 - **Hyperparameters**: 150 rounds, max_depth 3, eta 0.05, subsample 0.8,
-  colsample_bytree 0.8, reg_alpha 0.1, reg_lambda 1.0, seed 42
+  colsample_bytree 0.8, reg_alpha 0.1, reg_lambda 1.0; one model per seed
+  (1–15), averaged (see Seeds)
 - **Excluded tickers**: AMBP, BE, BRK.B, CRM, FI, NBIS (sparse/unusable history)
 - **Universe (point in time)**: a stock counts in training and in the
   walk-forward only for the snapshots it was in the S&P 500 (`in_index`), so
@@ -84,12 +85,20 @@ outperform while pooled return accuracy stays noisy.
 Cutoffs every quarter from 2019-01-01 to 2025-04-01: train on the earlier
 snapshots, rank that quarter's cohort, grade it on what it returned.
 
-- **Seeds**: each cutoff is fitted with seeds 42, 7 and 123 (`SEEDS`).
-  Every metric is computed per seed and quarter, then averaged over the
-  seeds within the quarter, so means, t-stats and hit rates count quarters
-  (`src/stockidence/ranking_metrics.py`). One seed's top 20 moved the
-  headline by up to 1.6 pp/qtr, and the same seed on two numpy/pandas
-  versions by 0.5. The production fit stays a single model (seed 42)
+- **Seeds**: each cutoff is fitted with seeds 1 to 15 (`SEEDS`) and a
+  stock's score is the 15 models' average, a seed ensemble; the production
+  fit does the same, so the walk-forward measures the list that goes live.
+  Means, t-stats and hit rates count quarters
+  (`src/stockidence/ranking_metrics.py`). Adopted 2026-12-02 for a steadier
+  list, not edge. On the prod dataset built 2026-12-01, two single seeds'
+  top 20s share 67% of their names and two 15-seed ensembles 92%, while
+  the lead over the S&P doesn't move: 45 single seeds average +1.41
+  pp/qtr, the 45-seed ensemble +1.43. The headline still moves with the
+  few near-tied names at the cut: three disjoint 15-seed ensembles gave
+  +2.18, +1.50 and +1.56. XGBoost's sampling draws also differ by platform,
+  so seeds 1–15 gave +2.18 on a Mac and +1.50 on the server, with 91% of
+  their picks shared. Before this the walk-forward averaged the results of
+  seeds 42, 7 and 123, and the production fit was seed 42 alone
 - **Rank IC** is per quarter: the Spearman correlation within one
   quarter's cohort, averaged over quarters (`quarter_ic`). The pooled IC
   shown before, one correlation over every stock-quarter, mostly rewards
@@ -105,29 +114,31 @@ snapshots, rank that quarter's cohort, grade it on what it returned.
   alpha is their average lead beyond that. The API fits them from
   `mart.model_track_record`
 
-Latest walk-forward (2026-11-30: current master, blank ratios allowed, on
-the prod dataset built 2026-12-01; 10,780 test rows, 3 seeds):
+Latest walk-forward (2026-12-02: the 15-seed ensemble, run on the server
+on the prod dataset built 2026-12-01, the same code and data the next
+retrain uses; 10,780 test rows):
 
 | Top 20 vs | pp/qtr | t |
 |---|---|---|
-| S&P 500 | +1.33 | 0.7 |
-| Whole list | +2.20 | 1.3 |
+| S&P 500 | +1.50 | 0.7 |
+| Whole list | +2.37 | 1.3 |
 
-- Beta vs the S&P 1.40, alpha −0.16 pp/qtr: the lead is leverage to the
-  market, not stock selection. The top 20 led the S&P by 2.4 pp in the
-  20 up quarters and trailed it by 2.3 in the 6 down ones; 76% of its
+- Beta vs the S&P 1.58, alpha −0.66 pp/qtr: the lead is leverage to the
+  market, not stock selection. The top 20 led the S&P by 3.1 pp in the
+  20 up quarters and trailed it by 3.8 in the 6 down ones; 82% of its
   picks sit in the cohort's most volatile fifth (by `atr_pct`)
-- Rank IC per quarter +0.024 (t=0.64); pooled +0.097
-- Top 10 / top 25 / top fifth vs the list: +2.22 / +2.13 / +1.07 pp/qtr
-  (t 1.25 / 1.37 / 1.11)
-- Precision@10: 10.9% (random 2.4%) · Precision@25: 15.1% (random 6.0%)
+- Rank IC per quarter +0.024 (t=0.65); pooled +0.108
+- Top 10 / top 25 / top fifth vs the list: +2.44 / +2.29 / +1.16 pp/qtr
+  (t 1.14 / 1.28 / 1.22)
+- Precision@10: 11.5% (random 2.4%) · Precision@25: 16.3% (random 6.0%)
 
-Live model (2026-12-01 retrain, which ran before blank ratios and seed
-averaging), from `mart.model_track_record`: top-20 vs S&P +0.19 pp/qtr
-(ahead 38% of quarters), pooled rank IC +0.100, 8,682 test rows; input
-weights (share of a typical score): 12-month return 23%, average daily
-range 17%, price vs 200-day average 9%, cash / assets 9%, rest ≤9%. The
-next retrain replaces it.
+Live model (2026-12-01 23:59 UTC retrain, the three-seed setup this
+replaces), from the API: top-20 vs S&P +0.69 pp/qtr (ahead 42% of
+quarters), vs the list +1.56, beta 1.45, alpha −1.00 pp/qtr, rank IC per
+quarter +0.021; input weights (share of a typical score): 12-month return
+18%, average daily range 16%, free cash flow / assets 14%, distance from
+the 52-week high 11%, cash / assets 10%, rest ≤6%. The next retrain
+replaces it.
 
 ### How the numbers changed
 
@@ -142,6 +153,10 @@ next retrain replaces it.
   excess over 8 seeds (paired t=−1.4, not significant)
 - **Seeds and per-quarter IC (2026-11-30).** Numbers before this are one
   seed (42) with a pooled IC
+- **Seed ensemble (2026-12-02).** Numbers before this average the results
+  of seeds 42, 7 and 123. The live retrain on that setup gave +0.69 pp/qtr
+  vs the S&P, a low draw: 15 single seeds on the server averaged +1.31
+  (sd 0.47) on the same data
 
 ## Refresh pipeline (quarterly DAG)
 
@@ -156,21 +171,21 @@ next retrain replaces it.
    quarter has closed) + `score_dataset_quarterly.parquet` (the newest
    quarter, forward return not yet known)
 3. **Retrain** — re-executes `Model/notebooks/production_ranking_model.ipynb`,
-   which refits on all history, overwrites
-   `Model/artifacts/ranking_ndcg.{json,meta.json}`, scores the newest
-   quarter, and exports that ranked cohort to **`mart.model_rankings`** +
-   `latest_rankings.json` (the API serves the latest `as_of`)
+   which refits on all history (one model per seed), overwrites
+   `Model/artifacts/ranking_ndcg.seed{1..15}.json` + `ranking_ndcg.meta.json`,
+   scores the newest quarter, and exports that ranked cohort to
+   **`mart.model_rankings`** + `latest_rankings.json` (the API serves the
+   latest `as_of`)
 
 Re-running only steps 2–3 (data already fresh, e.g. after a notebook failure):
 launch the **`model_retrain`** job, which skips the hours-long refresh.
 
 The retrain also exports, for the newest cohort, each stock's model inputs and
-per-input SHAP contributions (`mart.model_contributions`; they sum exactly to
-the score), cohort-wide input weights (`mart.model_feature_importance`), the
-walk-forward track record (`mart.model_track_record`, each quarter averaged
-over the seeds) and its ranking-quality metrics (`mart.model_validation`).
-The walk-forward fits three models per cutoff, so that step takes about three
-times as long as it did with one.
+per-input SHAP contributions (`mart.model_contributions`, averaged over the
+seeds; they sum exactly to the score), cohort-wide input weights
+(`mart.model_feature_importance`), the walk-forward track record (`mart.model_track_record`, the seed ensemble's
+top 20 each quarter) and its ranking-quality metrics (`mart.model_validation`).
+The walk-forward fits 15 models per cutoff, about 8 minutes on the server.
 
 **Dates.** Every published date is a snapshot date: the quarter end whose
 data was used. A ranking `as_of` 2026-09-30 is built from data to Sep 30 and

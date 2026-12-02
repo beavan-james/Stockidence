@@ -1,9 +1,10 @@
 """Walk-forward metrics for the quarterly ranking model.
 
-The notebook scores every test quarter once per training seed. A single
-seed's top 20 can move the headline by a point or more, so each metric is
-computed per seed and quarter, then averaged over the seeds within the
-quarter. Means, t-stats and hit rates count quarters, not seed-quarters.
+The notebook fits every test quarter once per training seed and averages
+the seeds' scores for each stock (a seed ensemble), so each quarter has one
+ranking, built the same way as the live list. One seed's top 20 shares
+about two thirds of its names with another seed's; two 15-seed ensembles
+share about nine tenths. Means, t-stats and hit rates count quarters.
 
 The rank IC is per quarter: the Spearman correlation between the model's
 order and the order stocks finished in, within one quarter's cohort, then
@@ -22,8 +23,19 @@ if TYPE_CHECKING:
     import pandas as pd
 
 
+def seed_ensemble(scored: pd.DataFrame) -> pd.DataFrame:
+    """One row per (date, stock), its score averaged over the seeds.
+
+    `scored` holds one row per (seed, date, ticker): `pred` is that seed's
+    score and `real` the realized next-quarter return.
+    """
+    return scored.groupby(["date", "ticker"], as_index=False, sort=True).agg(
+        pred=("pred", "mean"), real=("real", "first")
+    )
+
+
 def _one_quarter(g: pd.DataFrame) -> dict:
-    """Metrics for one seed's ranking of one quarter's cohort."""
+    """Metrics for one ranking of one quarter's cohort."""
     g = g.sort_values("pred", ascending=False)
     real = g["real"]
     universe = real.mean()
@@ -41,29 +53,23 @@ def _one_quarter(g: pd.DataFrame) -> dict:
     }
 
 
-def quarter_results(scored: pd.DataFrame) -> pd.DataFrame:
-    """One row per test quarter, every metric averaged over the seeds.
-
-    `scored` holds one row per (seed, date, stock): `pred` is the model's
-    score and `real` the realized next-quarter return.
-    """
+def quarter_results(ranked: pd.DataFrame) -> pd.DataFrame:
+    """One row per test quarter. `ranked` holds one row per (date, stock):
+    `pred` is the model's score (seed_ensemble's average) and `real` the
+    realized next-quarter return."""
     import pandas as pd
 
-    per_seed = pd.DataFrame(
-        [{"date": d, **_one_quarter(g)} for (_, d), g in scored.groupby(["seed", "date"])]
-    )
-    return per_seed.groupby("date", as_index=False).mean()
+    return pd.DataFrame([{"date": d, **_one_quarter(g)} for d, g in ranked.groupby("date")])
 
 
 def tstat(values: pd.Series) -> float:
     return float(values.mean() / (values.std(ddof=1) / math.sqrt(len(values))))
 
 
-def pooled_ic(scored: pd.DataFrame) -> float:
-    """The old headline IC, one correlation over every stock-quarter,
-    averaged over seeds. Recorded for comparison with earlier runs only."""
-    by_seed = [g["pred"].corr(g["real"], method="spearman") for _, g in scored.groupby("seed")]
-    return float(sum(by_seed) / len(by_seed))
+def pooled_ic(ranked: pd.DataFrame) -> float:
+    """The old headline IC, one correlation over every stock-quarter.
+    Recorded for comparison with earlier runs only."""
+    return float(ranked["pred"].corr(ranked["real"], method="spearman"))
 
 
 def validation_summary(quarters: pd.DataFrame, seeds: int) -> dict:

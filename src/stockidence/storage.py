@@ -699,8 +699,8 @@ class Warehouse:
             # used to only print these, and its output lives in a container
             # every deploy recreates, so they were lost between retrains.
             # Excess returns are vs the cohort's equal-weight mean; hit rates
-            # are the share of quarters with positive excess. Each metric is
-            # averaged over the training seeds (ranking_metrics).
+            # are the share of quarters with positive excess. Each quarter is
+            # ranked by the training seeds' average score (ranking_metrics).
             con.execute(
                 """
                 CREATE TABLE IF NOT EXISTS mart.model_validation (
